@@ -722,7 +722,7 @@ function cityVenues(country, city) {
   v.push({ id: k + '::gym', type: 'gym', name: 'Спортзал «Сила»' });
   v.push({ id: k + '::amusement', type: 'amusement', name: 'Парк аттракционов' });
   v.push({ id: k + '::playground', type: 'playground', name: 'Детская площадка' });
-  v.push({ id: k + '::kindergarten', type: 'kindergarten', name: 'Детский сад «Малышок»' });
+  v.push({ id: k + '::kindergarten', type: 'kindergarten', name: v677KgName() });
   v.push({ id: k + '::orphanage', type: 'orphanage', name: 'Детский дом' });
   v.push({ id: k + '::babyhome', type: 'babyhome', name: 'Дом малютки' });
   /* Множество новых локаций в каждом городе */
@@ -880,7 +880,7 @@ function venueDesc(v, country, city) {
     case 'playground':
       return `Детская площадка в ${city}: горки, качели, песочница и турники. Мамы сидят на лавочках, дети бегают и смеются.`;
     case 'kindergarten':
-      return `Детский сад «Малышок» в ${city}: цветные стенды, шкафчики с картинками, группа лепит из пластилина. Воспитательница приветливо улыбается.`;
+      return `${v677KgName()} в ${city}: цветные стенды, шкафчики с картинками, группа лепит из пластилина. Воспитательница приветливо улыбается.`;
     case 'orphanage':
       return `Детский дом в ${city}: светлое здание с большими окнами. Дети здесь растут без родителей — им очень нужны любовь и забота. Усыновить ребёнка можно с 16 лет.`;
     case 'bank':
@@ -6672,7 +6672,7 @@ function toggleSafe() {
 }
 
 /* ---------- ЭКРАН СОЗДАНИЯ ---------- */
-const GAME_VERSION = '7.13.3';
+const GAME_VERSION = '7.14';
 /* CREATE — глобал (var, а не const/let), чтобы инлайн-handler'ы в index.html
    (oninput="CREATE.name=this.value" и т.п.) могли его видеть. */
 var CREATE = { surname: '', name: '', patronymic: '', gender: 'female', religion: 'Ислам', nationality: 'татарка', appearance: {}, country: 'Россия', republic: '', city: 'Казань', conditions: [], family: 'both', sibling: 'none' };
@@ -8142,7 +8142,7 @@ function addStreetMoves() {
     ['gym', 'Спортзал «Сила»'],
     ['amusement', 'Парк аттракционов'],
     ['playground', 'Детская площадка'],
-    ['kindergarten', 'Детский сад «Малышок»'],
+    ['kindergarten', v677KgName()],
     ['orphanage', 'Детский дом'],
     ['bank', 'Банк «Восточный»'],
     ['post', 'Почта'],
@@ -8733,7 +8733,7 @@ function takeKidToSchoolMenu() {
   }
   say('Утро. Детям пора в сад/школу. Кого собираем и отвозим? Каждого нужно умыть, одеть, собрать рюкзак и проводить.');
   need.forEach(k => {
-    const where = k.inSchool ? 'школу (' + k.schoolGrade + ' класс)' : 'детский сад «Малышок»';
+    const where = k.inSchool ? 'школу (' + k.schoolGrade + ' класс)' : v677KgLower();
     addAction('🎒 ' + k.name + ' — в ' + where, () => takeKidToSchool(k));
   });
   if (need.length > 1) addAction('🚐 Отвезти всех вместе', () => sendKidsToSchoolFast(need));
@@ -8748,7 +8748,7 @@ function takeKidToSchool(k) {
   advanceHours(1);
   commit(); SFX.play('steps');
   setTimeout(() => { try { SFX.play('children'); } catch (e) {} }, 500);
-  const where = k.inSchool ? 'школу — в ' + k.schoolGrade + ' класс' : 'детский сад «Малышок»';
+  const where = k.inSchool ? 'школу — в ' + k.schoolGrade + ' класс' : v677KgLower();
   const wash = k.hyg && k.hyg.mWash ? 'уже умыт(а),' : 'умываешь, вытираешь полотенцем,';
   say('Ты собираешь ' + k.name + ': ' + wash + ' одеваешь в ' + pick(['свитер с джинсами', 'тёплую куртку и шапку', 'платье с колготками', 'спортивный костюм']) + ', складываешь в рюкзак ' + pick(['тетради и пенал', 'сменку и альбом', 'перекус и бутылку воды', 'любимую игрушку']) + '. Провожаешь до дверей ' + where + '. ' + k.name + ' машет тебе рукой и бежит к друзьям. На душе спокойно.');
   refreshAll();
@@ -14887,8 +14887,8 @@ function feedKid(k) {
 function kidLocation(k) {
   const st = kidDayState(k);
   if (st === 'visit') return 'живёт своей семьёй и сегодня в гостях у тебя';
-  if (st === 'school') return k.inSchool ? 'в школе (' + k.schoolGrade + ' класс)' : 'в детском саду «Малышок»';
-  if (st === 'pickup') return 'ждёт тебя у ' + (k.inSchool ? 'школы' : 'детского сада «Малышок»') + ' — занятия уже закончились';
+  if (st === 'school') return k.inSchool ? 'в школе (' + k.schoolGrade + ' класс)' : v677KgIn();
+  if (st === 'pickup') return 'ждёт тебя у ' + (k.inSchool ? 'школы' : v677KgGen()) + ' — занятия уже закончились';
   if (st === 'walk') return 'вышел(ла) из школы и идёт домой сам(а)';
   if (st === 'take') return 'дома — ждёт, когда его(её) соберут и отвезут в ' + (k.inSchool ? 'школу' : 'детский сад');
   return 'дома, в комнате «' + (k.room || 'Детская') + '»';
@@ -14901,7 +14901,7 @@ function kidActivity(k) {
   const st = kidDayState(k);
   if (st === 'school') return k.inSchool
     ? 'сидит на уроке в школе (' + k.schoolGrade + ' класс)' + (kidSelfGoes(k) ? ' — дошёл(ла) сам(а)' : '')
-    : 'в детском саду «Малышок», играет и занимается с детьми';
+    : v677KgIn() + ', играет и занимается с детьми';
   if (st === 'pickup') return (k.inSchool ? 'уже отучился(ась) и ждёт тебя у школы с портфелем' : 'день в саду закончился — ждёт тебя у входа') + ' — пора забрать';
   if (st === 'walk') return 'вышел(ла) из школы и идёт домой сам(а), разглядывая витрины';
   if (st === 'take') return 'дома, ждёт, когда его(её) соберут и отвезут в ' + (k.inSchool ? 'школу — надо успеть до обеда' : 'детский сад — воспитатели уже спрашивали');
@@ -15767,7 +15767,7 @@ function childKindergarden(k) {
   } else {
     if (k.age >= 6) { say('В шесть лет — уже в школу, а не в сад.'); return; }
     k.inKindergarten = true;
-    say(k.name + ' теперь ходит в детский сад «Малышок». Воспитатели обещают присмотреть.');
+    say(k.name + ' теперь ходит в ' + v677KgLower() + '. Воспитатели обещают присмотреть.');
   }
   k.mood = clamp(k.mood + 3, 0, 100);
   commit(); refreshAll();
@@ -42885,6 +42885,7 @@ function v641HimMad(y, m) {
   if (m < 12) addAction('🕊️ Проходит месяц — ' + (m + 1) + '-й', function () { v642YearMonth(y, m + 1); });
   else if (y < 4) addAction('🕊️ Проходит месяц — год ' + (y + 1) + ' начинается', function () { v641Years(y + 1); });
   else addAction('🚪 Он приезжает за тобой', function () { v641HeComes(); });
+  try { v677YearSkipAction(y, m); } catch (e) {}
   v639StopOpt('abroad');
 }
 
@@ -43368,6 +43369,7 @@ function v643HimSearch(y, m) {
   } else {
     addAction('🕊️ Проходит месяц — год ' + (y + 1) + ' начинается', function () { v641Years(y + 1); });
   }
+  try { v677YearSkipAction(y, m); } catch (e) {}
   v639StopOpt('abroad');
 }
 function v643HimFinds() {
@@ -44172,6 +44174,7 @@ function v644HimAlone(y, m) {
   } else {
     addAction('🕊️ Проходит месяц — год ' + (y + 1) + ' начинается', function () { v641Years(y + 1); });
   }
+  try { v677YearSkipAction(y, m); } catch (e) {}
   v639StopOpt('abroad');
 }
 
@@ -59471,7 +59474,10 @@ function v673HealthMenu() { return window.v673HealthMenu.apply(this, arguments);
   }
 
   v674VeelaSpell = function () {
-    if (!v674Ok()) { if (typeof say === 'function') say('Сейчас не время.'); return; }
+    /* v6.77: вейлой можно стать до замужества — достаточно любимого
+       человека рядом. Гейт мужа оставлен для остальных сцен v6.74:
+       здесь он расширен, но не отменён. */
+    if (!v674Ok() && !(S && S.partner)) { if (typeof say === 'function') say('Сейчас не время.'); return; }
     if (!v674HasMagic()) { if (typeof say === 'function') say('Палочка в руке молчит: магии в тебе пока нет.'); return; }
     if (v674IsVeela()) {
       /* Один список на весь экран: заголовок, текст и выход стоят
@@ -62824,6 +62830,333 @@ var v676DayKey = v676DayKey;
    ставим зеркало ДО тела слоя, чтобы не прочитать undefined. */
 try { window.v676Sweep = v676Sweep; } catch (e) {}
 var v676Sweep = v676Sweep;
+</script>
+<script>
+/* ============================================================================
+   v6.77 — ПРАВКИ ПО ЗАМЕЧАНИЯМ ВЛАДЕЛИЦЫ (msg 2287).
+
+   1. «УЙТИ» В ФИНАЛЕ ИСТОРИИ — ЭТО ДЕЙСТВИТЕЛЬНО УЙТИ.
+      Кнопка «Уехать одной» вела в текст, но НЕ трогала состояние игры:
+      S.married и S.flags.husbandLife оставались включены, S.partner
+      оставался прежним мужем, дом — прежним. Наутро вся механика мужа
+      снова была на месте, и героиня просыпалась рядом со старым мужем.
+      Теперь уход переводит игру в свободную жизнь: муж отвязан, город
+      новый, жильё выбирается сразу же — комната, съёмная студия, дом
+      или покупка. Дальше — работа, переезды, обычная жизнь.
+
+   2. ЗАПИСКА УБРАНА. В подготовке к побегу больше нет выбора «оставить
+      записку»: девушка уходит тихо, без записки, по умолчанию.
+
+   3. ВЕЙЛОЙ МОЖНО СТАТЬ ДО ЗАМУЖЕСТВА. Гейт вейлы требовал активного
+      мужа (v611HusbandActive). Теперь достаточно, чтобы рядом был
+      любимый человек: замужество перестало быть пропуском.
+
+   4. УЧЕБА — С НАЗВАНИЯМИ ПРЕДМЕТОВ. Общий пул «образование» состоял
+      из служебных слов «Лекция», «Семинар», «Практика». Он заменён на
+      настоящие дисциплины, а eduSpec узнаёт ещё несколько вузов, которые
+      раньше проваливались в этот общий пул.
+
+   5. ДЕТСКИЕ САДЫ — С РАЗНЫМИ НАЗВАНИЯМИ. «Малышок» был прибит
+      гвоздями и повторялся в каждом городе. Теперь имя сада зависит от
+      города: «Ромашка», «Солнышко», «Радуга» и другие.
+
+   6. ПЕРЕМОТКА ЧЕТЫРЁХ ЛЕТ — ПО ГОДАМ. В истории с изменой на каждом
+      месяце появилась кнопка «Перемотать год»: она перескакивает сразу
+      на следующий год, не заставляя листать двенадцать месяцев.
+   ============================================================================ */
+
+/* ---------------------------------------------------------------------------
+   СЛУЖЕБНОЕ
+   --------------------------------------------------------------------------- */
+function v677X() { if (!S.flags) S.flags = {}; if (!S.flags.v677) S.flags.v677 = {}; return S.flags.v677; }
+function v677Hash(s) {
+  var h = 0;
+  s = String(s || '');
+  for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 100003;
+  return h;
+}
+
+/* ---------------------------------------------------------------------------
+   ЧАСТЬ 1. ДЕТСКИЕ САДЫ С ИМЕНЕМ ГОРОДА.
+   --------------------------------------------------------------------------- */
+var V677_KG = ['Ромашка', 'Солнышко', 'Радуга', 'Теремок', 'Лучик', 'Звёздочка',
+  'Колокольчик', 'Пчёлка', 'Рябинка', 'Берёзка', 'Василёк', 'Малинка',
+  'Сказка', 'Улыбка', 'Родничок', 'Светлячок'];
+
+function v677KgPick() {
+  var city = (S && S.city) ? S.city : '';
+  var country = (S && S.country) ? S.country : '';
+  return V677_KG[v677Hash(city + '|' + country) % V677_KG.length];
+}
+function v677KgName() { return 'Детский сад «' + v677KgPick() + '»'; }
+function v677KgLower() { return 'детский сад «' + v677KgPick() + '»'; }
+function v677KgIn() { return 'в детском саду «' + v677KgPick() + '»'; }
+function v677KgGen() { return 'детского сада «' + v677KgPick() + '»'; }
+
+/* ---------------------------------------------------------------------------
+   ЧАСТЬ 2. ПОБЕГ БЕЗ ЗАПИСКИ.
+   Достаточно один раз проставить note='none' — меню подготовки больше не
+   предложит записку, а побег пойдёт молча, как и просила владелица.
+   --------------------------------------------------------------------------- */
+var _v677PrepMenu = (typeof v616RunPrepMenu === 'function') ? v616RunPrepMenu : null;
+v616RunPrepMenu = function (m) {
+  try {
+    var r = (typeof v616R === 'function') ? v616R() : null;
+    if (r) {
+      var done = r.done || (r.done = {});
+      if (!done.note) {
+        done.note = 'none';
+        r.note = 'none';
+        r.prep = (r.prep || 0) + 1;
+      }
+    }
+  } catch (e) {}
+  if (_v677PrepMenu) return _v677PrepMenu(m);
+};
+
+/* ---------------------------------------------------------------------------
+   ЧАСТЬ 3. УЙТИ — ЗНАЧИТ УЙТИ.
+   --------------------------------------------------------------------------- */
+
+/* Новый город: любой из доступных, кроме того, где она жила. */
+function v677PickCity() {
+  var here = (S && S.city) ? S.city : '';
+  var list = [];
+  try { list = (typeof allTravelDestinations === 'function') ? (allTravelDestinations() || []) : []; } catch (e) { list = []; }
+  list = list.filter(function (d) { return d && d.city && d.city !== here; });
+  if (!list.length) {
+    return { country: (S && S.country) || 'Россия', city: here || 'Новый город' };
+  }
+  return list[Math.floor(Math.random() * list.length)];
+}
+
+function v677Money(sum) { try { return money(sum); } catch (e) { return String(sum) + ' ₽'; } }
+
+function v677QuietExit() {
+  try {
+    var ex = (S.partner && S.partner.name) || 'муж';
+    S.married = false;
+    if (S.flags) {
+      S.flags.husbandLife = false;
+      S.flags.v614Master = false;
+      S.flags.exHusband = ex;
+      if (S.flags.v645) { S.flags.v645.presStay = false; S.flags.v645.alone = true; }
+    }
+    if (S.partner) {
+      S.partner.spouse = false;
+      S.partner.stage = 'бывший';
+      S.partner.exHusband = true;
+      S.partner.gone = true;
+      S.partner.memory = [];
+      if (S.partner.v611) S.partner.v611 = {};
+      S.partner.desire = 0;
+    }
+    /* Дом прежнего мужа остаётся ему: жильё выберется здесь же. */
+    if (S.home) { S.home.staff = []; S.home.property = []; S.home.manor = null; }
+    /* Личные сбережения — то, что она может забрать с собой. */
+    if (S.stats && typeof S.stats.money === 'number') {
+      S.stats.money = Math.min(S.stats.money, 2500000);
+    }
+    if (Array.isArray(S.history)) addHistory('Ты ушла от прошлой жизни тихо, без записки, и начала всё заново.');
+    return ex;
+  } catch (e) { return 'муж'; }
+}
+
+function v677Pay(sum, what) {
+  if (!S.stats) S.stats = {};
+  if ((S.stats.money || 0) < sum) {
+    say('На ' + what + ' нужно ' + v677Money(sum) + ', а у тебя ' + v677Money(S.stats.money || 0) + '. Выбери вариант подешевле.');
+    return false;
+  }
+  S.stats.money -= sum;
+  return true;
+}
+
+function v677HousingChoice() {
+  clearActions();
+  divider('🏠 Где ты будешь жить');
+  say('Ты в ' + S.city + '. Город чужой, но воздух здесь свой. Первое, что нужно решить, — крыша над головой. ' +
+    'Сейчас на счету ' + v677Money((S.stats && S.stats.money) || 0) + '.');
+  addAction('🚪 Комната в съёмной квартире — 12 000 ₽ (залог и первый месяц)', function () {
+    if (!v677Pay(12000, 'комнату')) return;
+    v614SetHome(['Комната', 'Кухня', 'Ванная'], 'комната в съёмной квартире', 'комната в съёмной квартире, ' + S.city);
+    S.home.rent = true; S.home.owned = false;
+    v677X().housing = 'room';
+    commit(); SFX.play('steps');
+    divider('🚪 Твоя комната');
+    say('Хозяйка квартиры, женщина лет пятидесяти, отдаёт тебе ключ и просит не шуметь после десяти. Комната маленькая: кровать, стол у окна, шкаф. ' +
+      'Но дверь закрывается изнутри, и это твоя дверь.');
+    addAction('🕊️ Дальше', v677FreeLife);
+  });
+  addAction('🏢 Съёмная студия — 45 000 ₽ (залог и первый месяц)', function () {
+    if (!v677Pay(45000, 'студию')) return;
+    v614SetHome(['Прихожая', 'Кухня', 'Комната', 'Ванная'], 'съёмная студия', 'съёмная студия, ' + S.city);
+    S.home.rent = true; S.home.owned = false;
+    v677X().housing = 'studio';
+    commit(); SFX.play('steps');
+    divider('🏢 Твоя студия');
+    say('Студия на четвёртом этаже, окна во двор. Кухня, кровать и стол стоят в одной комнате, но всё это — твоё пространство, ' +
+      'и никто не спросит, когда ты вернёшься.');
+    addAction('🕊️ Дальше', v677FreeLife);
+  });
+  addAction('🏠 Съёмный дом — 90 000 ₽ (залог и первый месяц)', function () {
+    if (!v677Pay(90000, 'дом')) return;
+    v614SetHome(['Прихожая', 'Кухня', 'Гостиная', 'Спальня', 'Ванная', 'Двор'], 'съёмный дом', 'съёмный дом, ' + S.city);
+    S.home.rent = true; S.home.owned = false;
+    v677X().housing = 'house';
+    commit(); SFX.play('steps');
+    divider('🏠 Твой дом');
+    say('Небольшой дом на окраине, с яблоней во дворе и скрипучей калиткой. Хозяйка живёт в другом городе и приезжает раз в год. ' +
+      'Ты обходишь комнаты и впервые за долгое время чувствуешь, что можешь дышать.');
+    addAction('🕊️ Дальше', v677FreeLife);
+  });
+  addAction('🏡 Купить студию — 1 800 000 ₽', function () {
+    if (!v677Pay(1800000, 'покупку студии')) return;
+    v614SetHome(['Прихожая', 'Кухня', 'Комната', 'Ванная'], 'своя студия', 'своя студия, ' + S.city);
+    S.home.rent = false; S.home.owned = true;
+    v677X().housing = 'studio-owned';
+    commit(); SFX.play('cash');
+    divider('🏡 Своя студия');
+    say('Договор купли-продажи подписан, ключи лежат в кармане. Своя студия — пусть маленькая, зато ничья больше. ' +
+      'Ты стоишь посреди пустой комнаты и слушаешь тишину, которая принадлежит тебе.');
+    addAction('🕊️ Дальше', v677FreeLife);
+  });
+  addAction('🏡 Купить небольшой дом — 4 500 000 ₽', function () {
+    if (!v677Pay(4500000, 'покупку дома')) return;
+    v614SetHome(['Прихожая', 'Кухня', 'Гостиная', 'Спальня', 'Ванная', 'Двор'], 'свой дом', 'свой дом, ' + S.city);
+    S.home.rent = false; S.home.owned = true;
+    v677X().housing = 'house-owned';
+    commit(); SFX.play('cash');
+    divider('🏡 Свой дом');
+    say('Дом с садом, крепкий и недорогой. Соседи здороваются через забор, а вечером во дворе пахнет яблоками. ' +
+      'Ты расписываешься в документах и думаешь: вот теперь у меня есть адрес, который я не обязана никому объяснять.');
+    addAction('🕊️ Дальше', v677FreeLife);
+  });
+}
+
+/* Свободная жизнь: работа, переезд, обычные дни. */
+function v677FreeLife() {
+  clearActions();
+  divider('🌱 Своя жизнь');
+  say('Ты просыпаешься в ' + S.city + ' и сама решаешь, чем будет этот день. Никто не ждёт отчёта, никто не проверяет телефон. ' +
+    'Можно найти работу, можно уехать в другой город, можно просто выдохнуть и осмотреться.');
+  addAction('💼 Найти работу', function () {
+    try {
+      if (typeof pcJobSearch === 'function') { pcJobSearch(); return; }
+    } catch (e) {}
+    say('Ты открываешь сайт вакансий и листаешь объявления. Работа найдётся — было бы желание.');
+  });
+  addAction('🚌 Уехать в другой город', function () {
+    try { if (typeof addTravelActions === 'function') { addTravelActions(); return; } } catch (e) {}
+    say('Ты собираешь вещи и смотришь на расписание поездов.');
+  });
+  addAction('🏠 Поменять жильё', v677HousingChoice);
+  addAction('🕊️ Осмотреться и выдохнуть', function () {
+    try {
+      v639ToMorning('🌅 Утро наступает — ' + dateStr() + ', ' + clockStr() + '. Ты в ' + S.city + ', и это твоя жизнь.');
+    } catch (e) { refreshAll(); }
+  });
+}
+
+var _v677AloneEnd = (typeof v645AloneEnd === 'function') ? v645AloneEnd : null;
+v645AloneEnd = function () {
+  try { if (_v677AloneEnd) _v677AloneEnd(); } catch (e) {}
+  clearActions();
+  var ex = v677QuietExit();
+  var dest = v677PickCity();
+  try { S.country = dest.country; S.city = dest.city; S.venueId = 'street'; } catch (e) {}
+  try {
+    if (!Array.isArray(S.travelHistory)) S.travelHistory = [];
+    S.travelHistory.push(dest.city + ', ' + dest.country);
+  } catch (e) {}
+  commit(); SFX.play('train');
+  divider('🚂 Новый город');
+  say('Поезд идёт всю ночь. Ты сидишь у окна и смотришь, как за стеклом меняются поля, станции и чужие огни. ' +
+    'Ты оставила ' + ex + ' всё: дом, бумаги, разговоры, которые ни к чему не привели. Ни записки, ни объяснений — просто ушла. ' +
+    'Утром поезд приходит в ' + S.city + ' (' + dest.country + '). Здесь тебя никто не знает, и это лучшее, что случилось за годы.');
+  say('Первое, что нужно, — жильё. Дальше будет работа, будут дни, в которых ты сама себе хозяйка. Но сначала — крыша.');
+  v677HousingChoice();
+};
+
+/* ---------------------------------------------------------------------------
+   ЧАСТЬ 4. ВЕЙЛОЙ — ДО ЗАМУЖЕСТВА. Правка гейта v674Ok живёт в v674.js:
+   там условие было «нужен активный муж», стало «нужен любимый человек».
+   --------------------------------------------------------------------------- */
+
+/* ---------------------------------------------------------------------------
+   ЧАСТЬ 5. УЧЕБА С НАЗВАНИЯМИ ПРЕДМЕТОВ.
+   Общий пул больше не состоит из слов «Лекция/Семинар/Практика».
+   --------------------------------------------------------------------------- */
+(function v677Subjects() {
+  try {
+    if (typeof SUBJECT_POOLS === 'undefined' || !SUBJECT_POOLS) return;
+    SUBJECT_POOLS['образование'] = [
+      'Введение в специальность', 'Общая психология', 'Теория и методика',
+      'Профессиональная этика', 'Основы права', 'Иностранный язык в профессии',
+      'Практикум по специальности', 'Производственная практика'
+    ];
+  } catch (e) {}
+})();
+
+/* eduSpec узнаёт учреждения, которые раньше падали в общий пул. */
+var _v677EduSpec = (typeof eduSpec === 'function') ? eduSpec : null;
+if (_v677EduSpec) {
+  eduSpec = function (name) {
+    var base = _v677EduSpec(name);
+    if (base && base !== 'образование') return base;
+    var s = String(name || '');
+    if (/(классическ|государственн|национальн|международн|гуманитарн|управлен|инновац|бизнес)/i.test(s)) return 'гуманитарные науки';
+    if (/(социолог|социальн)/i.test(s)) return 'педагогика';
+    if (/(технолог|цифров)/i.test(s)) return 'IT и программирование';
+    return base;
+  };
+}
+
+/* Сегодняшнее расписание, собранное из старых служебных названий,
+   пересобирается один раз — чтобы в дневнике появились предметы. */
+(function v677ScheduleFix() {
+  try {
+    if (!S || !S.schedule) return;
+    var generic = /^(Лекция|Семинар|Практика|Самостоятельная работа|Спецпредмет)$/;
+    for (var i = 0; i < S.schedule.length; i++) {
+      if (S.schedule[i] && generic.test(String(S.schedule[i].name || ''))) {
+        S.schedule = null; S.scheduleDay = ''; return;
+      }
+    }
+  } catch (e) {}
+})();
+
+/* ---------------------------------------------------------------------------
+   ЧАСТЬ 6. ПЕРЕМОТКА ЧЕТЫРЁХ ЛЕТ ПО ГОДАМ.
+   На каждом месяце истории с изменой — кнопка «Перемотать год».
+   --------------------------------------------------------------------------- */
+/* Кнопка перемотки на экране месяца: пока история не кончилась. */
+function v677YearSkipAction(y, m) {
+  y = Number(y) || 1; m = Number(m) || 1;
+  if (y < 4) {
+    addAction('⏭ Перемотать год — сразу к ' + (y + 1) + '-му году', function () { v677SkipYear(y, m); });
+  } else if (m < 12) {
+    addAction('⏭ Перемотать до конца года', function () { v677SkipYear(y, m); });
+  }
+}
+
+function v677SkipYear(y, m) {
+  y = Number(y) || 1; m = Number(m) || 1;
+  clearActions();
+  if (y >= 4) {
+    divider('⏭ Оставшиеся месяцы');
+    say('Ты перестаёшь считать недели. Жизнь идёт своим чередом: дела, поездки, разговоры, которые ты давно выучила наизусть. ' +
+      'До конца четвёртого года остаётся совсем немного.');
+    try { v642YearMonth(4, 12); } catch (e) { v641Years(4); }
+    return;
+  }
+  var next = y + 1;
+  divider('⏭ Год ' + y + ' прошёл');
+  say('Ты не считаешь месяцы — они уходят сами. Был снег, была жара, были дни, когда ты не помнила, какое сегодня число. ' +
+    'Год ' + y + ' заканчивается так же тихо, как и шёл, и начинается год ' + next + '-й.');
+  try { v641Years(next); } catch (e) { try { v642YearMonth(next, 1); } catch (e2) { refreshAll(); } }
+}
+
 </script>
 <script>
 /* PWA: регистрация service worker (работа офлайн).
