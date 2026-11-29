@@ -6672,7 +6672,7 @@ function toggleSafe() {
 }
 
 /* ---------- ЭКРАН СОЗДАНИЯ ---------- */
-const GAME_VERSION = '7.21';
+const GAME_VERSION = '7.22';
 /* CREATE — глобал (var, а не const/let), чтобы инлайн-handler'ы в index.html
    (oninput="CREATE.name=this.value" и т.п.) могли его видеть. */
 var CREATE = { surname: '', name: '', patronymic: '', gender: 'female', religion: 'Ислам', nationality: 'татарка', appearance: {}, country: 'Россия', republic: '', city: 'Казань', conditions: [], family: 'both', sibling: 'none' };
@@ -55000,7 +55000,7 @@ const V662_SPELLS = {
   'Сальвио Хексия':   { cost: 3,  cat: 'защита',   eff: 'Отражает заклинание обратно в напавшего.' },
   'Импедимента':      { cost: 3,  cat: 'защита',   eff: 'Замедляет противника, вяжет движения.' },
   'Петрификус Тоталус': { cost: 5, cat: 'защита',  eff: 'Полностью обездвиживает человека.' },
-  'Леггилименс':      { cost: 4,  cat: 'защита',   eff: 'Связывает ноги противника.' },
+  'Леггилименс':      { cost: 4,  cat: 'защита',   eff: 'Читает чужие мысли и воспоминания.' },
   'Либеракорпус':     { cost: 4,  cat: 'защита',   eff: 'Подвешивает человека в воздухе вниз головой.' },
   'Аресто Моментум':  { cost: 5,  cat: 'защита',   eff: 'Останавливает и подвешивает в воздухе.' },
   'Фините Инкантатем':{ cost: 3,  cat: 'защита',   eff: 'Снимает действие чужого заклинания.' },
@@ -65362,6 +65362,1362 @@ function v683SideJob() { return window.v683SideJob.apply(this, arguments); }
 
 /* мост window→global, дописан сборщиком */
 function v684MaybeMeet() { return window.v684MaybeMeet.apply(this, arguments); }
+</script>
+<script>
+/* =====================================================================
+   v685.js — магия разума (v7.22)
+   Белла, msg 2339: «Добавь возможность навести заклинание Империо к
+   любому человеку даже на улице, если это родители персонаж может
+   заставить сделать все что угодно включая не выдавать замуж если
+   персонаж девушка, должно быть множество разных вариантов манипуляций
+   разумом, это касается и других заклинаний которые можно применить к
+   людям».
+
+   Что здесь есть:
+
+   1. ЦЕЛИ. Раньше «Империо» можно было произнести только на мужа, детей,
+      родню и подруг — родители и случайные прохожие в список не попадали
+      вовсе. Теперь в списке целей есть мама, папа (или бабушка с дедушкой),
+      коллеги на работе, знакомые и прохожий на улице. Заклинания с человеком
+      в цели стали доступны и вне дома: на улице, в парке, в кафе — кнопка
+      «🧙 Заклинания» стоит в любом месте, где есть люди.
+
+   2. ИМПЕРИО С ПРИКАЗАМИ. После выбора цели открывается не одна строчка
+      «ты подчинила его волю», а меню приказов: сказать правду, отдать
+      деньги, влюбиться, забыть разговор, охранять, танцевать, поклониться.
+      Для родителей — отдельный набор: не выдавать замуж, отменить сватов,
+      разрешить жить по-своему, отдать сбережения, сказать, что гордятся,
+      выдать семейную тайну.
+
+   3. «НЕ ВЫДАВАТЬ ЗАМУЖ» РАБОТАЕТ ПО-НАСТОЯЩЕМУ. Приказ ставит флаг
+      v685NoMarry: все входы в сватовство (14–15, 16–17, 18 лет, сцены
+      v624, путь жалости v619) под ним молча не срабатывают, а уже
+      назначенные сцены отменяются. Приказ можно снять другим приказом —
+      тогда всё возвращается как было.
+
+   4. ДРУГИЕ ЗАКЛИНАНИЯ РАЗУМА. «Обливиэйт», «Конфундус», «Леггилименс»,
+      «Круцио» тоже получили меню: что именно стереть, запутать, прочитать
+      или сломать. Телесные заклинания на человеке («Петрификус»,
+      «Импедимента», «Ступефай», «Либеракорпус», «Аресто Моментум»,
+      «Тарранталлегра») спрашивают, что сделать, пока он не может
+      двигаться.
+
+   Ни одна функция игры не переписана копией: всё — обёртки вокруг
+   v674Targets, v674SpellCastOn и входов в сватовство.
+   ===================================================================== */
+(function () {
+
+  /* ------------------------------------------------------------------
+     0. ОБЩЕЕ
+     ------------------------------------------------------------------ */
+  function v685Magic() {
+    try {
+      if (typeof v674HasMagic === 'function') return !!v674HasMagic();
+      return !!(S && S.char && (S.char.magic || (S.flags && S.flags.magic)));
+    } catch (e) { return false; }
+  }
+
+  function v685Has() { return Object.prototype.toString.call(arguments[0]) === '[object Array]'; }
+
+  function v685Pro(t) { return t && t.gender === 'female' ? 'она' : 'он'; }
+  function v685Dop(t) { return t && t.gender === 'female' ? 'ей' : 'ему'; }
+  function v685Vin(t) { return t && t.gender === 'female' ? 'её' : 'его'; }
+  function v685Im(t) { return t && t.gender === 'female' ? 'ей' : 'им'; }
+
+  function v685Cap(s) { s = String(s || ''); return s.charAt(0).toUpperCase() + s.slice(1); }
+
+  /* Кто перед нами. Сначала свои метки (родители, прохожий), потом
+     опознание по тем же объектам, что игра и так держит в S. */
+  function v685Kind(t) {
+    try {
+      if (!t) return 'human';
+      if (t.__v685Kind) return t.__v685Kind;
+      if (S.partner && t === S.partner) return 'partner';
+      if (v685Has(S.kids) && S.kids.indexOf(t) >= 0) return 'kid';
+      if (v685Has(S.kin) && S.kin.indexOf(t) >= 0) return 'kin';
+      if (v685Has(S.friends) && S.friends.indexOf(t) >= 0) return 'friend';
+      if (v685Has(S.npcs) && S.npcs.indexOf(t) >= 0) return 'npc';
+      return 'human';
+    } catch (e) { return 'human'; }
+  }
+
+  function v685KindWord(t) {
+    var k = v685Kind(t);
+    if (k === 'parent') return t.__v685Who || 'родитель';
+    if (k === 'partner') return 'муж' ;
+    if (k === 'kid') return Number(t.age) < 3 ? 'малыш' : 'ребёнок';
+    if (k === 'kin') return t.role || t.rel || 'родня';
+    if (k === 'friend') return 'подруга';
+    if (k === 'npc') return t.role || 'знакомый';
+    if (k === 'bystander') return t.gender === 'female' ? 'прохожая' : 'прохожий';
+    return 'человек';
+  }
+
+  function v685AtHome() {
+    try {
+      var cur = (typeof currentVenue === 'function') ? currentVenue() : null;
+      return !!(cur && cur.type === 'home');
+    } catch (e) { return false; }
+  }
+
+  function v685VenueType() {
+    try {
+      var cur = (typeof currentVenue === 'function') ? currentVenue() : null;
+      return (cur && cur.type) || '';
+    } catch (e) { return ''; }
+  }
+
+  /* ------------------------------------------------------------------
+     1. КТО РЯДОМ: родители, коллеги, прохожий.
+     ------------------------------------------------------------------ */
+  function v685Parents() {
+    var out = [];
+    try {
+      if (!S || typeof hasParents !== 'function' || !hasParents()) return out;
+      if (S.orphanLife) return out;
+      if (!v685AtHome()) return out;
+      var fam = S.family;
+      if (fam === 'grandparents') {
+        out.push({ name: 'бабушка', gender: 'female', __v674Kind: 'бабушка',
+                   __v685Kind: 'parent', __v685Who: 'бабушка' });
+        out.push({ name: 'дедушка', gender: 'male', __v674Kind: 'дедушка',
+                   __v685Kind: 'parent', __v685Who: 'дедушка' });
+        return out;
+      }
+      if (fam === 'both' || fam === 'mother') {
+        out.push({ name: 'мама', gender: 'female', __v674Kind: 'мама',
+                   __v685Kind: 'parent', __v685Who: 'мама' });
+      }
+      if (fam === 'both' || fam === 'father') {
+        out.push({ name: 'папа', gender: 'male', __v674Kind: 'папа',
+                   __v685Kind: 'parent', __v685Who: 'папа' });
+      }
+    } catch (e) {}
+    return out;
+  }
+
+  function v685Colleagues() {
+    var out = [];
+    try {
+      if (!S || !S.job || !v685Has(S.job.colleagues)) return out;
+      if (v685VenueType() !== 'work') return out;
+      for (var i = 0; i < S.job.colleagues.length; i++) {
+        var c = S.job.colleagues[i];
+        if (!c || !c.name) continue;
+        out.push({ name: c.name, gender: c.gender || 'male', __v674Kind: 'коллега',
+                   __v685Kind: 'npc', __v685Colleague: c });
+      }
+    } catch (e) {}
+    return out;
+  }
+
+  /* Прохожий появляется только там, где люди действительно ходят. Дома
+     случайного человека на улице не бывает; на работе — коллеги. */
+  function v685Bystander() {
+    try {
+      if (!S || S.age < 3) return null;
+      var type = v685VenueType();
+      if (!type || type === 'home' || type === 'work') return null;
+      if (typeof makeNpc !== 'function') return null;
+      var n = makeNpc();
+      n.__v674Kind = n.gender === 'female' ? 'прохожая' : 'прохожий';
+      n.__v685Kind = 'bystander';
+      n.__v685Bystander = true;
+      return n;
+    } catch (e) { return null; }
+  }
+
+  /* Дополняем список целей, который строит v674. Чужие записи не трогаем. */
+  var _v685Targets = (typeof v674Targets === 'function') ? v674Targets : null;
+  if (_v685Targets) {
+    v674Targets = function () {
+      var out = _v685Targets.apply(this, arguments) || [];
+      var seen = {};
+      for (var i = 0; i < out.length; i++) {
+        try { if (out[i] && out[i].name) seen[String(out[i].name)] = 1; } catch (e) {}
+      }
+      function add(list) {
+        for (var j = 0; j < list.length; j++) {
+          var x = list[j];
+          if (!x || !x.name || seen[String(x.name)]) continue;
+          seen[String(x.name)] = 1;
+          out.push(x);
+        }
+      }
+      try { add(v685Parents()); } catch (e) {}
+      add(v685Colleagues());
+      try {
+        if (v685Has(S.npcs)) {
+          var near = [];
+          for (var q = 0; q < S.npcs.length; q++) {
+            var n = S.npcs[q];
+            if (!n || n.dead || !n.name) continue;
+            n.__v685Kind = 'npc';
+            near.push(n);
+          }
+          add(near);
+        }
+      } catch (e) {}
+      try {
+        var by = v685Bystander();
+        if (by) add([by]);
+      } catch (e) {}
+      return out;
+    };
+  }
+
+  /* Подпись цели в списке: у родителей не «мама — мама». */
+  var _v685Word = (typeof v674TargetWord === 'function') ? v674TargetWord : null;
+  if (_v685Word) {
+    v674TargetWord = function (t) {
+      try {
+        if (t && (t.__v685Kind || t.__v674Kind === 'мама' || t.__v674Kind === 'папа' ||
+                  t.__v674Kind === 'бабушка' || t.__v674Kind === 'дедушка')) {
+          return v685KindWord(t);
+        }
+      } catch (e) {}
+      return _v685Word.apply(this, arguments);
+    };
+  }
+
+  /* «Экспеллиармус» в реестре описан как «выбивает палочку или оружие»,
+     и проверка целей принимала его за предметное. На деле он применяется
+     к человеку — добавляем его к целевым. */
+  var _v685Needs = (typeof v674SpellNeedsTarget === 'function') ? v674SpellNeedsTarget : null;
+  if (_v685Needs) {
+    v674SpellNeedsTarget = function (name, sp) {
+      if (name === 'Экспеллиармус') return true;
+      return _v685Needs.apply(this, arguments);
+    };
+  }
+
+  /* ------------------------------------------------------------------
+     2. ОПЛАТА
+     ------------------------------------------------------------------ */
+  function v685Spell(key) {
+    try { return (typeof V662_SPELLS !== 'undefined' && V662_SPELLS) ? V662_SPELLS[key] : null; }
+    catch (e) { return null; }
+  }
+
+  function v685Pay(key) {
+    var sp = v685Spell(key);
+    if (!sp || !S || !S.char) return false;
+    var mana = Number(S.char.mana == null ? 100 : S.char.mana);
+    var cost = Number(sp.cost || 0);
+    if (mana < cost) {
+      if (typeof say === 'function') {
+        say('На «' + key + '» не хватает сил: нужно ' + cost + ', а в тебе ' + mana +
+            '. Ты выдохлась и опускаешь палочку.');
+      }
+      return false;
+    }
+    S.char.mana = mana - cost;
+    if (sp.cat === 'непростительные') {
+      if (!S.flags) S.flags = {};
+      S.flags.unforgivable = (S.flags.unforgivable || 0) + 1;
+    }
+    try {
+      if (typeof SFX !== 'undefined' && SFX && SFX.play) {
+        var snd = { 'свет': 'spell_light', 'быт': 'spell_charm', 'лечение': 'spell_heal',
+                    'защита': 'spell_shield', 'боевые': 'spell_blast',
+                    'непростительные': 'spell_dark' }[sp.cat] || 'spell_charm';
+        SFX.play(snd);
+      }
+    } catch (e) {}
+    return true;
+  }
+
+  function v685ManaTail(key) {
+    try {
+      var sp = v685Spell(key);
+      var left = Number((S && S.char && S.char.mana != null) ? S.char.mana : 999);
+      var cost = Number((sp && sp.cost) || 0);
+      return (cost > 0 ? '\n\nЭто стоило ' + cost + ' сил. ' : '\n\nЗаклинание не стоит ничего. ') +
+        'В тебе ещё ' + left + '.';
+    } catch (e) { return ''; }
+  }
+
+  function v685Save() {
+    try {
+      if (typeof v674SilentWrap === 'function' && typeof saveGame === 'function') v674SilentWrap(saveGame)();
+      else if (typeof saveGame === 'function') saveGame();
+    } catch (e) {}
+  }
+
+  /* ------------------------------------------------------------------
+     3. ОТРИСОВКА СЦЕНЫ
+     ------------------------------------------------------------------ */
+  function v685Scene(title, text, buttons) {
+    try { if (typeof clearActions === 'function') clearActions(); } catch (e) {}
+    try { if (typeof divider === 'function') divider(title); } catch (e) {}
+    try { if (typeof say === 'function') say(text); } catch (e) {}
+    var list = buttons || [];
+    for (var i = 0; i < list.length; i++) {
+      var b = list[i];
+      if (!b) continue;
+      if (b.div) {
+        try { if (typeof v674PushDiv === 'function') v674PushDiv(b.div); } catch (e) {}
+        continue;
+      }
+      try { if (typeof v674Push === 'function') v674Push(b.label, b.fn); } catch (e) {}
+    }
+    try { if (typeof v674Flush === 'function') v674Flush(); } catch (e) {}
+    try { v674SceneKeep = 1; v674OnScreen = true; } catch (e) {}
+  }
+
+  function v685ExitButtons(key, target) {
+    var out = [];
+    if (target) {
+      out.push({ label: '🪄 Ещё приказ', fn: function () { v685MindMenu(key, target); } });
+      out.push({ label: '🎯 Другая цель', fn: function () {
+        try { if (typeof v674SpellPickTarget === 'function') v674SpellPickTarget(key, key); } catch (e) {}
+      } });
+    }
+    out.push({ label: '📖 Вернуться к книге заклинаний', fn: function () {
+      try { if (typeof v669MagicMenu === 'function') v669MagicMenu(); } catch (e) {}
+    } });
+    out.push({ label: '🔙 Вернуться к делам', fn: function () {
+      try { if (typeof v674ExitScreen === 'function') v674ExitScreen(); } catch (e) {}
+    } });
+    return out;
+  }
+
+  function v685Result(key, target, text) {
+    v685Save();
+    var buttons = v685ExitButtons(key, target);
+    v685Scene('🪄 ' + key + ' → ' + (target ? target.name : 'человек'),
+      text + v685ManaTail(key), buttons);
+  }
+
+  /* ------------------------------------------------------------------
+     4. МЕНЮ ЗАКЛИНАНИЙ РАЗУМА
+     ------------------------------------------------------------------ */
+  function v685MindMenu(key, target) {
+    if (!S || !target) return;
+    if (key === 'Империо') return v685ImperioMenu(target);
+    if (key === 'Обливиэйт') return v685ObliviateMenu(target);
+    if (key === 'Конфундус') return v685ConfundoMenu(target);
+    if (key === 'Леггилименс') return v685LegilimensMenu(target);
+    if (key === 'Круцио') return v685CrucioMenu(target);
+    return v685BodyMenu(key, target);
+  }
+
+  var V685_BODY_KEYS = ['Петрификус Тоталус', 'Импедимента', 'Ступефай',
+    'Либеракорпус', 'Аресто Моментум', 'Тарранталлегра'];
+
+  /* --- 4.1. ИМПЕРИО ------------------------------------------------ */
+  function v685ImperioMenu(t) {
+    var kind = v685Kind(t);
+    var nm = t.name;
+    var pr = v685Pro(t);
+    var text = 'Ты поднимаешь палочку на ' + nm + ' и произносишь: «Империо!»\n\n' +
+      'Слово входит в ' + v685Vin(t) + ' без сопротивления — так, будто ' + pr + ' сам' +
+      (t.gender === 'female' ? 'а' : '') + ' его ждал' + (t.gender === 'female' ? 'а' : '') +
+      '. Глаза на секунду пустеют и снова находят тебя, но смотрят уже иначе: в них нет ' +
+      'своей воли, только твоя. ' + v685Cap(v685Pro(t)) + ' стоит и ждёт приказа.\n\n' +
+      'Что ты прикажешь?';
+    var B = [];
+    if (kind === 'parent') {
+      B.push({ div: '👨‍👩‍👧‍👦 Родители' });
+      if (S.char && S.char.gender === 'female' && !S.married) {
+        B.push({ label: '💍 «Не выдавайте меня замуж — никогда»', fn: function () { v685Cmd('nomarry', t); } });
+      }
+      if (v685MatchPending()) {
+        B.push({ label: '🚫 «Отмените сватов и откажите жениху»', fn: function () { v685Cmd('cancelmatch', t); } });
+      }
+      B.push({ label: '🕊 «Разрешите мне жить так, как я хочу»', fn: function () { v685Cmd('freedom', t); } });
+      B.push({ label: '💰 «Отдайте мне все сбережения»', fn: function () { v685Cmd('give', t); } });
+      B.push({ label: '🤗 «Скажите, что вы мной гордитесь»', fn: function () { v685Cmd('proud', t); } });
+      B.push({ label: '🤐 «Не говорите никому о нашем разговоре»', fn: function () { v685Cmd('silence', t); } });
+      B.push({ label: '🔎 «Расскажите, что вы от меня скрываете»', fn: function () { v685Cmd('secret', t); } });
+      B.push({ label: '😌 «Не спорьте со мной и не поднимайте голос»', fn: function () { v685Cmd('calm', t); } });
+      if (S.flags && S.flags.v685NoMarry) {
+        B.push({ label: '🔓 «Забудьте мой прежний приказ»', fn: function () { v685Cmd('lift', t); } });
+      }
+    } else if (kind === 'partner') {
+      B.push({ div: '❤️ Муж' });
+      B.push({ label: '🤗 «Будь со мной нежен»', fn: function () { v685Cmd('soft', t); } });
+      B.push({ label: '💞 «Люби только меня»', fn: function () { v685Cmd('loveme', t); } });
+      B.push({ label: '🤐 «Не смей мне приказывать»', fn: function () { v685Cmd('noorder', t); } });
+      B.push({ label: '🚪 «Отпусти меня — я свободна»', fn: function () { v685Cmd('release', t); } });
+      B.push({ label: '💬 «Скажи мне правду о себе»', fn: function () { v685Cmd('truth', t); } });
+    } else if (kind === 'kid') {
+      B.push({ div: '🧸 Ребёнок' });
+      B.push({ label: '🍀 «Слушайся меня»', fn: function () { v685Cmd('obey', t); } });
+      B.push({ label: '😴 «Спи спокойно»', fn: function () { v685Cmd('sleep', t); } });
+      B.push({ label: '🤗 «Обними меня»', fn: function () { v685Cmd('hug', t); } });
+    } else {
+      B.push({ div: '🗣 Приказы' });
+      B.push({ label: '💬 «Скажи мне правду»', fn: function () { v685Cmd('truth', t); } });
+      B.push({ label: '💰 «Отдай мне, что у тебя в карманах»', fn: function () { v685Cmd('rob', t); } });
+      B.push({ label: '❤️ «Полюби меня»', fn: function () { v685Cmd('love', t); } });
+      B.push({ label: '🤐 «Забудь, что видел'
+        + (t.gender === 'female' ? 'а' : '') + ' меня здесь»', fn: function () { v685Cmd('hide', t); } });
+      B.push({ label: '🏠 «Иди домой и не оборачивайся»', fn: function () { v685Cmd('gohome', t); } });
+      B.push({ label: '🛡 «Защищай меня от всех»', fn: function () { v685Cmd('guard', t); } });
+      B.push({ label: '🗣 «Расскажи всем, какая я»', fn: function () { v685Cmd('praise', t); } });
+      B.push({ label: '🙇 «Поклонись мне»', fn: function () { v685Cmd('bow', t); } });
+      B.push({ label: '💃 «Танцуй, пока я не остановлю»', fn: function () { v685Cmd('dance', t); } });
+    }
+    B.push({ div: 'Остальное' });
+    B.push({ label: '🎯 Другая цель', fn: function () {
+      try { if (typeof v674SpellPickTarget === 'function') v674SpellPickTarget('Империо', 'Империо'); } catch (e) {}
+    } });
+    B.push({ label: '📖 Вернуться к книге заклинаний', fn: function () {
+      try { if (typeof v669MagicMenu === 'function') v669MagicMenu(); } catch (e) {}
+    } });
+    B.push({ label: '🔙 Вернуться к делам', fn: function () {
+      try { if (typeof v674ExitScreen === 'function') v674ExitScreen(); } catch (e) {}
+    } });
+    v685Scene('🪄 Империо → ' + nm, text, B);
+  }
+
+  /* --- 4.2. ОБЛИВИЭЙТ ----------------------------------------------- */
+  function v685ObliviateMenu(t) {
+    var kind = v685Kind(t);
+    var nm = t.name;
+    var text = 'Ты поднимаешь палочку на ' + nm + ' и произносишь: «Обливиэйт!»\n\n' +
+      'Нить памяти натягивается под кончиком палочки, как струна, и ждёт, где её ' +
+      'перерезать. Всё, что ты сейчас выберешь, ' + nm + ' больше не вспомнит — ' +
+      'и не почувствует, что чего-то не хватает.\n\nЧто стереть?';
+    var B = [{ div: '🧠 Что стереть' }];
+    B.push({ label: '🌙 Этот вечер — пусть забудет' + (t.gender === 'female' ? 'а' : '') + ', что видел'
+      + (t.gender === 'female' ? 'а' : '') + ' меня', fn: function () { v685Cmd('ob_meet', t); } });
+    if (kind === 'npc' || kind === 'friend' || kind === 'bystander') {
+      B.push({ label: '👤 Всё знакомство со мной', fn: function () { v685Cmd('ob_all', t); } });
+    }
+    B.push({ label: '💔 Нашу ссору', fn: function () { v685Cmd('ob_quarrel', t); } });
+    B.push({ label: '🌱 Внушить счастливое воспоминание', fn: function () { v685Cmd('ob_happy', t); } });
+    if (kind === 'parent') {
+      B.push({ label: '💍 Память о женихе и сватах', fn: function () { v685Cmd('ob_match', t); } });
+    }
+    B.push({ label: '😨 Ничего не стирать — только напугать', fn: function () { v685Cmd('ob_scare', t); } });
+    B.push({ div: 'Остальное' });
+    B = B.concat(v685ExitButtons('Обливиэйт', t));
+    v685Scene('🪄 Обливиэйт → ' + nm, text, B);
+  }
+
+  /* --- 4.3. КОНФУНДУС ----------------------------------------------- */
+  function v685ConfundoMenu(t) {
+    var nm = t.name;
+    var text = 'Ты поднимаешь палочку на ' + nm + ' и произносишь: «Конфундус!»\n\n' +
+      'Мысли в ' + v685Dop(t) + ' вздрагивают и перепутываются, как колода карт в ' +
+      'чужих руках. ' + v685Cap(nm) + ' моргает и оглядывается — мир вокруг на миг ' +
+      'стал чужим.\n\nЧто ты сделаешь с этой путаницей?';
+    var B = [{ div: '🌀 Что запутать' }];
+    B.push({ label: '🗣 Пусть путается в словах', fn: function () { v685Cmd('co_words', t); } });
+    B.push({ label: '🗺 Пусть забудет, куда шёл', fn: function () { v685Cmd('co_way', t); } });
+    B.push({ label: '🤫 Пусть проболтается о тайне', fn: function () { v685Cmd('co_secret', t); } });
+    B.push({ label: '🙃 Пусть делает всё наоборот', fn: function () { v685Cmd('co_reverse', t); } });
+    if (v685MatchPending()) {
+      B.push({ label: '❓ Пусть усомнится в сватовстве', fn: function () { v685Cmd('co_match', t); } });
+    }
+    B.push({ div: 'Остальное' });
+    B = B.concat(v685ExitButtons('Конфундус', t));
+    v685Scene('🪄 Конфундус → ' + nm, text, B);
+  }
+
+  /* --- 4.4. ЛЕГГИЛИМЕНС --------------------------------------------- */
+  function v685LegilimensMenu(t) {
+    var nm = t.name;
+    var text = 'Ты поднимаешь палочку на ' + nm + ' и произносишь: «Леггилименс!»\n\n' +
+      'Чужая голова открывается перед тобой, как дом без дверей. Мысли лежат слоями: ' +
+      'верхние — дневные, мелкие; глубже — то, о чём ' + nm + ' молчит. Ты стоишь на ' +
+      'пороге и решаешь, куда войти.\n\nЧто ты хочешь увидеть?';
+    var B = [{ div: '👁 Что прочитать' }];
+    B.push({ label: '💭 О чём ' + v685Pro(t) + ' думает прямо сейчас', fn: function () { v685Cmd('le_think', t); } });
+    B.push({ label: '🔍 Что ' + v685Pro(t) + ' скрывает', fn: function () { v685Cmd('le_secret', t); } });
+    B.push({ label: '❤️ Что ' + v685Pro(t) + ' думает обо мне', fn: function () { v685Cmd('le_me', t); } });
+    B.push({ label: '📜 Самое дорогое воспоминание', fn: function () { v685Cmd('le_memory', t); } });
+    B.push({ div: 'Остальное' });
+    B = B.concat(v685ExitButtons('Леггилименс', t));
+    v685Scene('🪄 Леггилименс → ' + nm, text, B);
+  }
+
+  /* --- 4.5. КРУЦИО -------------------------------------------------- */
+  function v685CrucioMenu(t) {
+    var nm = t.name;
+    var text = 'Ты поднимаешь палочку на ' + nm + ' и произносишь: «Круцио!»\n\n' +
+      'Боль входит в ' + v685Vin(t) + ' раньше, чем ' + v685Pro(t) + ' успевает понять, ' +
+      'что происходит. Тело выгибает от боли, которой нет ни следа на коже, — и это ' +
+      'самое страшное в ней: смотреть не на что, а ' + v685Pro(t) + ' всё равно кричит. ' +
+      'Ты держишь палочку и решаешь, когда это кончится.\n\nЧто ты хочешь?';
+    var B = [{ div: '⚡ Что сделать' }];
+    B.push({ label: '😖 Заставить подчиниться от боли', fn: function () { v685Cmd('cr_obey', t); } });
+    B.push({ label: '😭 Довести до слёз и отпустить', fn: function () { v685Cmd('cr_cry', t); } });
+    B.push({ label: '😨 Только припугнуть', fn: function () { v685Cmd('cr_scare', t); } });
+    if (v685Kind(t) === 'parent' && S.char && S.char.gender === 'female' && !S.married) {
+      B.push({ label: '💍 Сломать их волю — пусть боятся даже думать о сватах', fn: function () { v685Cmd('cr_nomarry', t); } });
+    }
+    B.push({ div: 'Остальное' });
+    B = B.concat(v685ExitButtons('Круцио', t));
+    v685Scene('🪄 Круцио → ' + nm, text, B);
+  }
+
+  /* --- 4.6. ТЕЛЕСНЫЕ ------------------------------------------------ */
+  function v685BodyMenu(key, t) {
+    var nm = t.name;
+    var sp = v685Spell(key);
+    var eff = (sp && sp.eff) || '';
+    var text = 'Ты поднимаешь палочку на ' + nm + ' и произносишь: «' + key + '!»\n\n' +
+      eff + '\n\n' + v685Cap(nm) + ' замирает — не по своей воле, и смотрит на тебя ' +
+      'одними глазами. Слово держит ' + v685Vin(t) + ' крепко.\n\nЧто сделать, пока ' +
+      v685Pro(t) + ' не может двигаться?';
+    var B = [{ div: '🎯 Пока он не может двигаться' }];
+    if (v685Kind(t) === 'npc' || v685Kind(t) === 'bystander' || v685Kind(t) === 'kin') {
+      B.push({ label: '👐 Обыскать карманы', fn: function () { v685Cmd('bo_search', t); } });
+    }
+    B.push({ label: '😨 Припугнуть и отпустить', fn: function () { v685Cmd('bo_scare', t); } });
+    B.push({ label: '🚶 Уйти, оставив так', fn: function () { v685Cmd('bo_leave', t); } });
+    B.push({ label: '🔓 Снять заклятие', fn: function () { v685Cmd('bo_free', t); } });
+    B.push({ div: 'Остальное' });
+    B = B.concat(v685ExitButtons(key, t));
+    v685Scene('🪄 ' + key + ' → ' + nm, text, B);
+  }
+
+  /* ------------------------------------------------------------------
+     5. ПРИКАЗЫ: ИСПОЛНЕНИЕ
+     ------------------------------------------------------------------ */
+  function v685AddMoney(sum) {
+    try { S.stats.money = Number(S.stats.money || 0) + Number(sum || 0); } catch (e) {}
+  }
+  function v685Mood(v, who) {
+    try {
+      if (who && who.mood != null) who.mood = clamp(Number(who.mood) + v, 0, 100);
+      else S.stats.mood = clamp(Number(S.stats.mood || 0) + v, 0, 100);
+    } catch (e) {}
+  }
+  function v685Trust(who, v) {
+    try { if (who && who.trust != null) who.trust = clamp(Number(who.trust) + v, 0, 100); } catch (e) {}
+  }
+  function v685Flag(name, val) {
+    try { if (!S.flags) S.flags = {}; S.flags[name] = val; } catch (e) {}
+  }
+  function v685Unflag(name) {
+    try { if (S.flags) delete S.flags[name]; } catch (e) {}
+  }
+
+  function v685MatchPending() {
+    try {
+      if (S.arrangedEvent || S.v611Event) return true;
+      if (S.flags && (S.flags.arrangedSuitor || S.flags.arrangedAgreed ||
+          S.flags.lateForceDay || S.flags.lateResistYear || S.flags.arrangedForceStage)) return true;
+      if (S.flags && S.flags.v619Pity && S.flags.v619Pity.promised) return true;
+    } catch (e) {}
+    return false;
+  }
+
+  /* Полная отмена сватовства: снимаем всё, что уже назначено или ждёт. */
+  function v685CancelMatch() {
+    var f = (S && S.flags) ? S.flags : {};
+    S.arrangedEvent = null;
+    try { if (S.v611Event === 'parenttalk' || S.v611Event === 'forcewed' ||
+              S.v611Event === 'forcewed2' || S.v611Event === 'latewed' ||
+              S.v611Event === 'lateforce') S.v611Event = null; } catch (e) {}
+    f.arrangedAgreed = false;
+    f.arrangedWait = false;
+    f.arrangedWarned = false;
+    f.arrangedRefused = true;
+    f.lateForceDay = null;
+    f.lateResistYear = null;
+    f.arrangedForceStage = null;
+    delete f.arrangedSuitor;
+    delete f.arrangedSuitorAge;
+    delete f.arrangedSuitorJob;
+    delete f.arrangedSuitorInfluential;
+    delete f.arrangedSuitorPresident;
+    delete f.arrangedSuitorRolled;
+    if (f.v619Pity) f.v619Pity.promised = false;
+    try { if (typeof S.flags === 'object') { /* флаги дней не трогаем — они про «один раз в год» */ } } catch (e) {}
+  }
+
+  var V685_SECRETS = [
+    'Что отец однажды проиграл в карты почти всё, что отложил на дом, и еле выкупил заклад обратно.',
+    'Что мать до свадьбы любила другого и до сих пор хранит его письма в шкатулке под бельём.',
+    'Что в семье есть родственник, о котором не говорят вслух, — и старый долг, который до сих пор не отдан.',
+    'Что часть денег на чужой дом была занята у людей, с которыми лучше не ссориться.',
+    'Что мать боится остаться одна больше, чем признаётся, и потому так держится за тебя.',
+  ];
+
+  function v685Cmd(cmd, t) {
+    if (!S || !t) return;
+    var nm = t.name;
+    var key = (cmd.indexOf('ob_') === 0) ? 'Обливиэйт' :
+              (cmd.indexOf('co_') === 0) ? 'Конфундус' :
+              (cmd.indexOf('le_') === 0) ? 'Леггилименс' :
+              (cmd.indexOf('cr_') === 0) ? 'Круцио' :
+              (cmd.indexOf('bo_') === 0) ? 'Империо' : 'Империо';
+    /* Для телесных заклинаний ключ приходит отдельно. */
+    if (typeof t.__v685BodyKey === 'string' && cmd.indexOf('bo_') === 0) key = t.__v685BodyKey;
+    if (!v685Pay(key)) { v685MindMenu(key, t); return; }
+
+    var text = '';
+    var pr = v685Pro(t);
+    var vin = v685Vin(t);
+
+    /* --- НЕ ВЫДАВАТЬ ЗАМУЖ --- */
+    if (cmd === 'nomarry' || cmd === 'cr_nomarry') {
+      v685CancelMatch();
+      v685Flag('v685NoMarry', { year: S.date.year, atAge: S.age });
+      v685Flag('v685NoMarryBy', cmd === 'cr_nomarry' ? 'страх' : 'приказ');
+      v685Mood(-1, null);
+      text = 'Ты произносишь на ' + nm + ' — не просьбу, а приказ:\n\n' +
+        '«Ты не выдашь меня замуж. Ни за кого. Пока я сама не скажу».\n\n' +
+        'Слово входит в ' + vin + ' и оседает там, как камень на дно. ' +
+        v685Cap(nm) + ' медленно кивает — и в ' + (t.gender === 'female' ? 'её' : 'его') +
+        ' глазах что-то гаснет, будто из комнаты вынули свет. ' +
+        '«Не выдам, — говорит ' + pr + ' ровным, чужим голосом. — Ни за кого. Пока ты сама не скажешь».\n\n' +
+        'Второй родитель повторяет за ' + v685Im(t) + ', слово в слово. В доме становится очень тихо, ' +
+        'слышно только, как тикают часы.\n\n' +
+        'Сваты в этот дом больше не войдут. Ни в четырнадцать, ни в шестнадцать, ни в восемнадцать. ' +
+        'Родительское слово, которое держало тебя, теперь держит их.';
+      if (cmd === 'cr_nomarry') {
+        text = 'Ты не отпускаешь палочку, пока не добиваешься своего.\n\n' +
+          '«Ты не выдашь меня замуж, — говоришь ты сквозь ' + (t.gender === 'female' ? 'её' : 'его') + ' крик. — ' +
+          'Никогда. Скажи это».\n\n' +
+          v685Cap(nm) + ' захлёбывается и повторяет — ' +
+          'сначала с трудом, потом послушно, слово в слово. Страх оказался сильнее воли. ' +
+          'Когда ты опускаешь палочку, родители не смотрят тебе в глаза. Сватов в этом доме ' +
+          'больше не будет — ты это знаешь точно.';
+        v685Mood(-25, t);
+        v685Trust(t, -30);
+        try { if (S.flags) S.flags.v685CrucioParents = (S.flags.v685CrucioParents || 0) + 1; } catch (e) {}
+      }
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'lift') {
+      v685Unflag('v685NoMarry');
+      v685Unflag('v685NoMarryBy');
+      text = 'Ты произносишь: «Забудьте мой прежний приказ. Будто его не было».\n\n' +
+        'Слово сходит с ' + nm + ' медленно, как туман с окна. ' + v685Cap(nm) + ' моргает, ' +
+        'оглядывается и смотрит на тебя уже по-своему — с недоумением, будто вы только что ' +
+        'спорили о чём-то важном и она не помнит, о чём.\n\n' +
+        'Сватовство снова может постучаться в этот дом. Ты это чувствуешь.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'cancelmatch') {
+      var su = (S.flags && S.flags.arrangedSuitor) || '';
+      v685CancelMatch();
+      text = 'Ты приказываешь: «Отмени сватов. Сегодня же откажи ' +
+        (su ? su + 'у' : 'жениху') + '. Я ещё не невеста, и не время».' + '\n\n' +
+        nm + ' кивает и идёт к телефону. Ты слышишь, как ' + pr + ' вежливо и твёрдо ' +
+        'говорит в трубку: «Мы благодарны, но невеста ещё не готова. Поищите другую семью». ' +
+        'Сваты отказывают — им, а не тебе.\n\n' +
+        'Сейчас сватовства в этом доме нет. Но слово держится только этим вечером: ' +
+        'если хочешь, чтобы родители отступились навсегда, нужен другой приказ.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'freedom') {
+      v685Flag('v685Free', true);
+      v685CancelMatch();
+      v685Mood(4, null);
+      text = 'Ты приказываешь: «Разрешите мне жить так, как я хочу. Без ваших решений. ' +
+        'Если спрошу совета — дайте. Если не спрошу — молчите».' + '\n\n' +
+        v685Cap(nm) + ' слушает, и лицо у ' + vin + ' становится спокойным и пустым — так ' +
+        'спокойно бывает только у людей, у которых забрали их собственную тревогу. ' +
+        '«Как скажешь, доченька, — говорит ' + pr + '. — Живи, как знаешь. Мы больше не будем ' +
+        'решать за тебя».' + '\n\n' +
+        'Второй родитель только кивает. В доме впервые становится легко дышать.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'give' || cmd === 'rob') {
+      var year = (S.date && S.date.year) || 0;
+      var sum = 0;
+      if (cmd === 'rob') {
+        sum = 250 + rnd(900);
+        v685AddMoney(sum);
+        v685Mood(-20, t);
+        v685Trust(t, -18);
+        text = 'Ты приказываешь: «Отдай мне всё, что у тебя в карманах».\n\n' +
+          nm + ' послушно расстёгивает сумку и выкладывает тебе в ладонь деньги — ' +
+          'смятые купюры, мелочь, всё. ' + v685Cap(pr) + ' не спрашивает, зачем. ' +
+          'Ты прячешь деньги и видишь, как что-то в ' + vin + ' ломается, хотя взгляд ' +
+          'остаётся пустым.\n\nВ твоей руке ' + money(sum) + '.';
+      } else {
+        if (S.flags && S.flags.v685ParentMoneyYear === year) {
+          text = 'Ты приказываешь: «Отдайте мне сбережения».\n\n' +
+            nm + ' сокрушённо разводит руками: «Всё, что было, отдали тебе на прошлой неделе. ' +
+            'Больше нет». ' + v685Cap(pr) + ' говорит правду — ты это чувствуешь.\n\n' +
+            'В этот год больше ничего не вытрясешь.';
+          v685Result(key, t, text);
+          return;
+        }
+        sum = 3000 + rnd(5000) + Math.max(0, Number(S.age) || 0) * 150;
+        v685AddMoney(sum);
+        v685Flag('v685ParentMoneyYear', year);
+        v685Mood(-3, null);
+        text = 'Ты приказываешь: «Отдайте мне все сбережения».\n\n' +
+          nm + ' молча идёт к шкафу, достаёт жестяную коробку и высыпает её тебе в руки. ' +
+          'Там всё, что копилось годами: на дом, на чёрный день, на старость.\n\n' +
+          'Ты берёшь ' + money(sum) + '. ' + v685Cap(nm) + ' стоит и смотрит в стену. ' +
+          'Спросить, зачем дочери их жизнь, ' + pr + ' уже не может.';
+        v685Result(key, t, text);
+        return;
+      }
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'proud') {
+      v685Mood(8, null);
+      text = 'Ты приказываешь: «Скажи, что ты мной гордишься».' + '\n\n' +
+        v685Cap(nm) + ' поднимает на тебя глаза — и говорит, ровно и просто: «Мы гордимся тобой. ' +
+        'Ты у нас самая лучшая». ' + v685Cap(pr) + ' говорит это без тепла, как читает по ' +
+        'бумаге, но ты слышишь именно те слова, которых ждала годами.\n\n' +
+        'Странно: ты добилась их, а легче почти не стало.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'silence') {
+      text = 'Ты приказываешь: «Не говори никому о нашем разговоре. Вообще никому».' + '\n\n' +
+        nm + ' кивает. «Никому», — повторяет ' + pr + ' и замолкает так, будто внутри ' +
+        'у ' + vin + ' выключили свет.\n\n' +
+        'Ты уходишь, а ' + pr + ' остаётся стоять там же, где ты ' + vin + ' оставила.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'secret') {
+      var sec = V685_SECRETS[rnd(V685_SECRETS.length)];
+      text = 'Ты приказываешь: «Расскажи мне то, что вы от меня скрываете».\n\n' +
+        nm + ' долго молчит. Потом говорит — тихо, без выражения, глядя мимо тебя:\n\n' +
+        '«' + sec + '»\n\n' +
+        'Слово падает в комнату и остаётся лежать между вами. Ты теперь знаешь то, ' +
+        'чего не знала, — и, кажется, только что стала старше на несколько лет.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'calm') {
+      v685Flag('v685ParentCalm', true);
+      text = 'Ты приказываешь: «Не спорь со мной и не поднимай голос. Никогда».' + '\n\n' +
+        nm + ' кивает — и вдруг становится меньше, будто разом постарел' +
+        (t.gender === 'female' ? 'а' : '') + '. «Хорошо, — говорит ' + pr + ' мягко. — ' +
+        'Как скажешь, доченька». В голосе нет ни злости, ни силы — только послушание.\n\n' +
+        'Дом стал тихим. Слишком тихим.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'truth') {
+      var truth;
+      var k = v685Kind(t);
+      if (k === 'parent') truth = pick(V685_SECRETS);
+      else if (k === 'partner') truth = '«Я боюсь тебя потерять, — говорит ' + nm + ' ровным голосом. — Больше, чем готов признаться даже себе».';
+      else truth = '«' + pick([
+        'Я сегодня соврал' + (t.gender === 'female' ? 'а' : '') + ' не один раз, и мне от этого стыдно.',
+        'У меня на душе тяжело, хотя снаружи всё будто в порядке.',
+        'Я завидую тебе — и злюсь на себя за это.',
+        'Я давно хотел' + (t.gender === 'female' ? 'а' : '') + ' сказать это вслух, но боялся' + (t.gender === 'female' ? 'ась' : ''),
+      ]) + '»';
+      if (k === 'parent') {
+        text = 'Ты приказываешь: «Скажи мне правду — ту, которую вы прячете».\n\n' +
+          nm + ' говорит без запинки, как под диктовку:\n\n«' + truth + '»\n\n' +
+          'Ты слушаешь и понимаешь: это правда, и она не делает дом теплее.';
+      } else {
+        text = 'Ты приказываешь: «Скажи мне правду».' + '\n\n' + truth + '\n\n' +
+          'Слова выходят из ' + vin + ' ровно, без запинки. ' + v685Cap(pr) + ' сам' +
+          (t.gender === 'female' ? 'а' : '') + ' не выбрал' + (t.gender === 'female' ? 'а' : '') +
+          ' их — их выбрала ты.';
+      }
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'love' || cmd === 'loveme') {
+      t.v685Love = 1;
+      v685Mood(25, t);
+      v685Trust(t, 15);
+      if (v685Kind(t) === 'partner') {
+        text = 'Ты приказываешь: «Люби только меня. Думай только обо мне».' + '\n\n' +
+          nm + ' смотрит на тебя, и в глазах у ' + vin + ' появляется то самое, ' +
+          'чего не было: свет, привязанность, тепло. «Я люблю только тебя», — говорит ' +
+          pr + ' так искренне, что на секунду верится.\n\n' +
+          'Ты знаешь, откуда эта искренность. И всё равно сердце бьётся чаще.';
+      } else {
+        text = 'Ты приказываешь: «Полюби меня».' + '\n\n' +
+          nm + ' смотрит на тебя так, будто видит впервые — и не может отвести взгляд. ' +
+          '«Я… я не понимаю, что со мной, — говорит ' + pr + ' тихо. — Я думаю о тебе ' +
+          'весь день». ' + v685Cap(pr) + ' берёт тебя за руку, и ладонь у ' + vin + ' тёплая.\n\n' +
+          'Ты создала это чувство сама, силой. Оно настоящее ровно настолько, насколько ' +
+          'настоящ твой приказ.';
+      }
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'hide') {
+      try { if (t.memory) t.memory.length = 0; t.lastTalkedYear = null; } catch (e) {}
+      text = 'Ты приказываешь: «Забудь, что видел' + (t.gender === 'female' ? 'а' : '') + ' меня здесь».' + '\n\n' +
+        nm + ' моргает, оглядывается по сторонам — и идёт дальше, будто ты просто ' +
+        'часть улицы, столб или вывеска. Взгляд у ' + vin + ' спокойный: тебя для ' +
+        'него больше нет.\n\nВпервые за долгое время ты чувствуешь себя невидимой — ' +
+        'и это странным образом успокаивает.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'gohome') {
+      try { if (t.memory) t.memory.length = 0; } catch (e) {}
+      text = 'Ты приказываешь: «Иди домой. И не оборачивайся».' + '\n\n' +
+        nm + ' разворачивается и уходит — ровным, послушным шагом, не оглянувшись ни разу. ' +
+        'Ты смотришь вслед и думаешь: ' + pr + ' не помнит даже, зачем выходил' +
+        (t.gender === 'female' ? 'а' : '') + ' из дома.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'guard') {
+      t.v685Guard = 1;
+      v685Mood(5, t);
+      v685Trust(t, 5);
+      text = 'Ты приказываешь: «Защищай меня от всех. Кто тронет меня — твой враг».' + '\n\n' +
+        nm + ' медленно кивает. В ' + vin + ' что-то меняется: плечи разворачиваются, ' +
+        'взгляд становится твёрдым, будто ' + pr + ' принял' + (t.gender === 'female' ? 'а' : '') +
+        ' присягу.\n\n«Никто тебя не тронет, — говорит ' + pr + '. — Пока я рядом». ' +
+        'Ты знаешь, что это не его' + (t.gender === 'female' ? '' : '') + ' слова. Но они ' +
+        'звучат так, как ты хотела их слышать всю жизнь.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'praise') {
+      try { S.stats.charisma = clamp(Number(S.stats.charisma || 0) + 2, 0, 100); } catch (e) {}
+      v685Mood(3, null);
+      text = 'Ты приказываешь: «Расскажи всем, какая я».\n\n' +
+        nm + ' идёт по улице и говорит всем, кто попадается навстречу: «Вы знаете, ' +
+        'какая она? Умная, красивая, смелая. Вам до неё далеко». Люди оборачиваются, ' +
+        'кто-то смеётся, кто-то смотрит с недоумением.\n\n' +
+        'Слухи о тебе начинают жить своей жизнью — и это оказывается приятно.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'bow') {
+      try { S.stats.charisma = clamp(Number(S.stats.charisma || 0) + 1, 0, 100); } catch (e) {}
+      v685Mood(2, null);
+      text = 'Ты приказываешь: «Поклонись мне».\n\n' +
+        nm + ' медленно, деревянно наклоняет голову — низко, до пояса. Со стороны это ' +
+        'выглядит почти как уважение. Ты смотришь на склонённую ' + (t.gender === 'female' ? 'голову' : 'голову') +
+        ' и понимаешь, что такое власть: не крик, не сила — тихое слово, которому не могут не подчиниться.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'dance') {
+      try { S.stats.charisma = clamp(Number(S.stats.charisma || 0) + 2, 0, 100); } catch (e) {}
+      v685Mood(4, null);
+      text = 'Ты приказываешь: «Танцуй. Пока я не остановлю».\n\n' +
+        nm + ' начинает двигаться — неуклюже, послушно, глядя на тебя пустыми глазами. ' +
+        'Прохожие останавливаются посмотреть. Ты даёшь ' + vin + ' танцевать ещё минуту, ' +
+        'потом другую — и только тогда говоришь: «Хватит».\n\n' +
+        v685Cap(pr) + ' замирает, тяжело дыша, и не сразу понимает, что с ним' +
+        (t.gender === 'female' ? ' с ней' : '') + ' только что произошло.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'obey') {
+      try { if (t.obedience != null) t.obedience = clamp(Number(t.obedience) + 25, 0, 100); } catch (e) {}
+      try { if (t.mood != null) t.mood = clamp(Number(t.mood) + 5, 0, 100); } catch (e) {}
+      text = 'Ты приказываешь: «Слушайся меня».\n\n' +
+        nm + ' кивает — и вдруг смотрит на тебя снизу вверх, как смотрят на старшего. ' +
+        '«Хорошо, мамочка», — говорит ' + pr + ' тихо. Слово царапает что-то внутри, но ' +
+        'ты не показываешь этого.\n\n' + v685Cap(pr) + ' берёт тебя за руку и держится крепко.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'sleep') {
+      try { if (t.mood != null) t.mood = clamp(Number(t.mood) + 9, 0, 100); } catch (e) {}
+      text = 'Ты приказываешь: «Спи спокойно».\n\n' +
+        nm + ' закрывает глаза и засыпает почти мгновенно — ровно, глубоко, без ' +
+        'тревоги. Ты поправляешь одеяло и долго смотришь на это спокойное лицо.\n\n' +
+        'Сон без снов — единственное, что ты можешь дать ' + v685Dop(t) + ', не забирая ничего.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'hug') {
+      try { if (t.mood != null) t.mood = clamp(Number(t.mood) + 10, 0, 100); } catch (e) {}
+      v685Mood(5, null);
+      text = 'Ты приказываешь: «Обними меня».\n\n' +
+        nm + ' подходит и обнимает — крепко, как обнимают, когда не могут не обнять. ' +
+        'Ты чувствуешь чужое тепло. Объятие менялось бы, если бы было по своей воле, ' +
+        'но оно такое же тёплое.\n\nТы стоишь в этих руках и не знаешь, легче тебе или тяжелее.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'soft') {
+      v685Trust(t, 10);
+      v685Mood(15, t);
+      text = 'Ты приказываешь: «Будь со мной нежен».\n\n' +
+        nm + ' смотрит на тебя и меняется в лице: уходит жёсткость, взгляд становится ' +
+        'мягким. ' + v685Cap(pr) + ' подходит, проводит ладонью по твоей щеке — ' +
+        'осторожно, как будто ты из стекла.\n\n«Я не хочу тебя обидеть, — говорит ' +
+        'pr + тихо. — Никогда». Ты знаешь, что это приказ. И всё равно закрываешь глаза.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'noorder') {
+      v685Trust(t, -6);
+      v685Flag('v685NoOrder', true);
+      text = 'Ты приказываешь: «Не смей мне приказывать. Никогда больше».\n\n' +
+        nm + ' медленно кивает. «Как скажешь, — говорит ' + pr + ' ровно. — Больше не буду». ' +
+        'В голосе нет ни злости, ни обиды — только послушание, которое ты сама в ' +
+        vin + ' положила.\n\nС этого дня в доме один голос — твой.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'release') {
+      t.v685Free = 1;
+      v685Trust(t, -4);
+      v685Mood(6, null);
+      text = 'Ты приказываешь: «Отпусти меня. Я свободна. Не удерживай и не наказывай».\n\n' +
+        nm + ' опускает руки — те, что держали тебя, и те, что держались за тебя. ' +
+        '«Ты свободна», — повторяет ' + pr + ', и это слово в ' + vin + ' звучит глухо, ' +
+        'как чужая речь.\n\n' +
+        'Ты делаешь шаг назад — просто чтобы проверить, что можешь. Дверь открыта. ' +
+        'Пока открыта.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    /* --- ОБЛИВИЭЙТ --- */
+    if (cmd === 'ob_meet') {
+      try { if (t.memory) t.memory.length = 0; t.lastTalkedYear = null; } catch (e) {}
+      text = 'Ты произносишь: «Обливиэйт». Мысль о сегодняшней встрече гаснет в ' + nm +
+        ', как спичка между пальцами. ' + v685Cap(pr) + ' моргает: «Мы… знакомы?» — ' +
+        'спрашивает ' + pr + ' вежливо и пусто.\n\n' +
+        '«Нет», — говоришь ты. И это уже правда.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'ob_all') {
+      try {
+        if (v685Has(S.npcs)) {
+          for (var i = S.npcs.length - 1; i >= 0; i--) { if (S.npcs[i] === t) S.npcs.splice(i, 1); }
+        }
+        if (v685Has(S.friends)) {
+          for (var j = S.friends.length - 1; j >= 0; j--) { if (S.friends[j] === t) S.friends.splice(j, 1); }
+        }
+      } catch (e) {}
+      text = 'Ты произносишь: «Обливиэйт» — и стираешь себя из ' + vin + ' целиком.\n\n' +
+        nm + ' стоит перед тобой и смотрит вежливо-недоумённо: «Простите, мы знакомы?» ' +
+        'Ты качаешь головой. ' + v685Cap(pr) + ' уходит по своим делам, и в его' +
+        (t.gender === 'female' ? ' её' : '') + ' жизни от тебя не остаётся ни следа — ' +
+        'даже имени.\n\nТы остаёшься одна и слушаешь, как тихо стало вокруг.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'ob_quarrel') {
+      v685Trust(t, 8);
+      v685Mood(10, t);
+      text = 'Ты произносишь: «Обливиэйт». Всё, что вы наговорили друг другу в ссоре, ' +
+        'рассыпается в пыль. ' + nm + ' смотрит на тебя уже без обиды — скорее с тёплым ' +
+        'недоумением: «Что-то я… забыл' + (t.gender === 'female' ? 'а' : '') + ', о чём мы ' +
+        'спорили?»\n\n«Ни о чём важном», — говоришь ты. И вы миритесь на пустом месте.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'ob_happy') {
+      v685Trust(t, 10);
+      v685Mood(12, t);
+      try {
+        if (t.memory) t.memory.push({ key: 'fact', text: 'тот день, когда вы с ней смеялись до слёз на кухне', year: (S.date && S.date.year) || 0 });
+      } catch (e) {}
+      text = 'Ты произносишь: «Обливиэйт» — и вместо правды кладёшь в чужую память ' +
+        'тёплый выдуманный день: кухня, чай, смех до слёз, будто вы были счастливы вместе.\n\n' +
+        nm + ' улыбается — впервые за весь разговор, и улыбка у ' + vin + ' настоящая, ' +
+        'потому что воспоминание для ' + vin + ' настоящее.\n\n' +
+        'Ты смотришь на эту улыбку и думаешь: ложь, которую никто не отличит от правды, ' +
+        'почти не ложь.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'ob_match') {
+      v685CancelMatch();
+      text = 'Ты произносишь: «Обливиэйт» — и вырезаешь из памяти родителей всё, ' +
+        'что связано со сватовством: имена женихов, разговоры, обещания.\n\n' +
+        nm + ' на секунду замирает, потом растерянно оглядывается: «Мы о чём-то говорили? ' +
+        'Кажется, я забыл' + (t.gender === 'female' ? 'а' : '') + ', о чём…»\n\n' +
+        'Сватов больше нет — не потому, что родители передумали, а потому, что им больше ' +
+        'нечего помнить.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'ob_scare') {
+      v685Mood(-10, t);
+      v685Trust(t, -5);
+      text = 'Ты поднимаешь палочку и держишь её у самого виска ' + nm + ', ничего не стирая.\n\n' +
+        '«Смотри внимательно, — говоришь ты. — В следующий раз я не остановлюсь». ' +
+        v685Cap(pr) + ' стоит не дыша. Ты видишь в чужих глазах страх — и понимаешь, ' +
+        'что этот страх теперь будет жить в ' + vin + ' дольше, чем ты будешь помнить этот вечер.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    /* --- КОНФУНДУС --- */
+    if (cmd === 'co_words') {
+      try { S.stats.charisma = clamp(Number(S.stats.charisma || 0) + 1, 0, 100); } catch (e) {}
+      text = 'Ты произносишь: «Конфундус». ' + nm + ' начинает говорить — и путается: ' +
+        'слова выходят не в том порядке, окончания не те. ' + v685Cap(pr) + ' замолкает, ' +
+        'краснеет и начинает снова — и снова путается.\n\n' +
+        'Ты слушаешь эту беспомощную речь и понимаешь, как много значит в чужих устах ' +
+        'слово, которое ты можешь забрать одним движением палочки.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'co_way') {
+      v685Mood(-6, t);
+      text = 'Ты произносишь: «Конфундус». ' + nm + ' останавливается посреди шага и ' +
+        'оглядывается: куда ' + pr + ' шёл' + (t.gender === 'female' ? 'а' : '') + '? ' +
+        'Не помнит. Пробует вспомнить — не может. ' +
+        '«Я… мне кажется, я что-то забыл' + (t.gender === 'female' ? 'а' : '') + '», — ' +
+        'говорит ' + pr + ' растерянно.\n\n' +
+        '«Ничего важного», — отвечаешь ты, и ' + pr + ' идёт в другую сторону — туда, ' +
+        'куда тебе удобно.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'co_secret' || cmd === 'le_secret') {
+      var s2 = (v685Kind(t) === 'parent') ? pick(V685_SECRETS) : '«' + pick([
+        'Я не тот' + (t.gender === 'female' ? 'а' : '') + ', кем кажусь — у меня есть тайна, о которой лучше не спрашивать.',
+        'Я сегодня соврал' + (t.gender === 'female' ? 'а' : '') + ' человеку, который мне дорог, и теперь не знаю, как признаться.',
+        'То, что обо мне говорят, — правда только наполовину. Вторая половина хуже.',
+      ]) + '»';
+      text = (key === 'Конфундус' ? 'Ты произносишь: «Конфундус».\n\n' :
+        'Ты входишь в чужие мысли легко, как в открытую дверь.\n\n') +
+        nm + ' говорит, не замечая, что говорит:\n\n' + s2 + '\n\n' +
+        'Ты запоминаешь. Такие вещи всегда пригодятся.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'co_reverse') {
+      try { S.stats.mood = clamp(Number(S.stats.mood || 0) + 2, 0, 100); } catch (e) {}
+      text = 'Ты произносишь: «Конфундус» — и просишь у ' + nm + ' стакан воды. ' +
+        v685Cap(pr) + ' с готовностью приносит… пустой стакан. Просишь закрыть окно — ' +
+        'открывает его шире. Каждое слово теперь значит для ' + vin + ' обратное.\n\n' +
+        'Ты смотришь на эту беспомощную покорность и думаешь: так вот как выглядит человек, ' +
+        'у которого забрали даже смысл слов.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'co_match') {
+      v685CancelMatch();
+      text = 'Ты произносишь: «Конфундус». Родительские решения вдруг становятся зыбкими: ' +
+        nm + ' хмурится, трёт висок. «А зачем мы, собственно, торопимся? — говорит ' +
+        pr + ' сам' + (t.gender === 'female' ? 'а' : '') + ' себя. — Может, и правда рано…»\n\n' +
+        'Сватовство откладывается — не отменяется, а теряет опору. ' +
+        'Ты видишь, как одно маленькое «может быть» рушит целую стену.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    /* --- ЛЕГГИЛИМЕНС --- */
+    if (cmd === 'le_think') {
+      text = 'Ты произносишь: «Леггилименс» — и слышишь мысли ' + nm + ' так ясно, ' +
+        'как если бы ' + pr + ' говорил' + (t.gender === 'female' ? 'а' : '') + ' вслух:\n\n' +
+        '«' + pick([
+          'Только бы никто не заметил, как я устал' + (t.gender === 'female' ? 'а' : '') + '.',
+          'Скорее бы этот день закончился.',
+          'Почему она так на меня смотрит?',
+          'Мне нужно позвонить, пока не поздно.',
+          'Я не хочу возвращаться домой.',
+        ]) + '»\n\n' +
+        'Ты выходишь из чужой головы, и мир вокруг снова становится просто миром.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'le_me') {
+      var op = pick(['сильная', 'странная', 'опасная', 'красивая', 'одинокая']);
+      text = 'Ты произносишь: «Леггилименс» — и ищешь в чужих мыслях себя.\n\n' +
+        '«Она ' + op + ', — думает ' + nm + '. — И я не понимаю, что у неё на уме. ' +
+        'Мне и страшно, и тянет».' + '\n\n' +
+        'Ты выходишь из ' + vin + ' мыслей и долго молчишь. Чужое мнение о себе ' +
+        'оказалось неудобным, как слишком узкая обувь.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'le_memory') {
+      text = 'Ты произносишь: «Леггилименс» — и открываешь самое дорогое воспоминание ' + nm + '.\n\n' +
+        'Тебе не нужно слов: ты видишь его как своё — ' + pick([
+          'летний двор, чей-то смех, ладонь, которую держат крепко',
+          'кухню, где пахнет хлебом, и человека, который говорит: «Ты у меня есть»',
+          'дорогу домой в сумерках и чувство, что тебя там ждут',
+        ]) + '.\n\n' +
+        'Ты осторожно закрываешь это воспоминание, как дверь в чужую комнату. ' +
+        'Теперь ты знаешь самое уязвимое место ' + vin + ' — и то, что ты не тронула его, ' +
+        'почему-то важно.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    /* --- КРУЦИО --- */
+    if (cmd === 'cr_obey') {
+      t.v685Obedient = 1;
+      v685Trust(t, -25);
+      v685Mood(-30, t);
+      text = 'Ты держишь палочку, пока ' + nm + ' не перестаёт сопротивляться.\n\n' +
+        '«Ты сделаешь, как я скажу, — говоришь ты. — И скажешь, что сам' +
+        (t.gender === 'female' ? 'а' : '') + ' этого хотел' + (t.gender === 'female' ? 'а' : '') + '». ' +
+        'Задыхаясь, ' + pr + ' повторяет: «Я сделаю… я сам' + (t.gender === 'female' ? 'а' : '') +
+        ' хотел' + (t.gender === 'female' ? 'а' : '') + '…»\n\n' +
+        'Ты отпускаешь. ' + v685Cap(pr) + ' сползает по стене и долго не может подняться. ' +
+        'В доме пахнет чем-то горелым.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'cr_cry') {
+      v685Trust(t, -15);
+      v685Mood(-20, t);
+      text = 'Ты держишь палочку, пока из глаз ' + nm + ' не текут слёзы — ' +
+        'солёные, настоящие, хотя боли нет ни следа на коже.\n\n' +
+        'Потом ты опускаешь руку — и в комнате становится тихо, только ' + pr + ' всхлипывает. ' +
+        'Ты смотришь на эти слёзы и говоришь себе, что ' + pr + ' сам' + (t.gender === 'female' ? 'а' : '') +
+        ' виноват' + (t.gender === 'female' ? 'а' : '') + '. Скорее всего, ты врёшь себе.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'cr_scare') {
+      v685Trust(t, -8);
+      v685Mood(-10, t);
+      text = 'Ты держишь слово всего несколько секунд — но этих секунд хватает.\n\n' +
+        nm + ' вскрикивает, сжимается и отшатывается от тебя. Когда ты опускаешь палочку, ' +
+        'в глазах у ' + vin + ' ещё стоит это — страх, и он никуда не уйдёт быстро.\n\n' +
+        '«Понял' + (t.gender === 'female' ? 'а' : '') + ', — говорит ' + pr + ' хрипло. — ' +
+        'Понял' + (t.gender === 'female' ? 'а' : '') + ', что ты можешь».';
+      v685Result(key, t, text);
+      return;
+    }
+
+    /* --- ТЕЛЕСНЫЕ --- */
+    if (cmd === 'bo_search') {
+      var s3 = 150 + rnd(700);
+      v685AddMoney(s3);
+      v685Mood(-12, t);
+      v685Trust(t, -10);
+      text = 'Пока ' + nm + ' не может пошевелиться, ты обыскиваешь карманы. ' +
+        'Ключи, мелочь, помятая купюра — ты забираешь деньги, ' + money(s3) + ' в твоей руке.\n\n' +
+        'В чужом взгляде, который ты встречаешь напоследок, нет ни удивления, ни боли — ' +
+        'только огромное, беспомощное унижение.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'bo_leave') {
+      v685Mood(-6, t);
+      text = 'Ты уходишь и оставляешь ' + nm + ' стоять там, где ' + vin + ' застало твоё слово: ' +
+        'посреди дороги, с поднятой рукой, с застывшим лицом.\n\n' +
+        'Через сколько ' + vin + ' отпустит — ты не знаешь. Может, через минуту. Может, ' +
+        'кто-то найдёт ' + vin + ' раньше, чем это случится, и до вечера будет думать, ' +
+        'что произошло.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'bo_scare') {
+      v685Trust(t, -12);
+      v685Mood(-14, t);
+      text = 'Ты подходишь ближе — так близко, что видно, как в глазах ' + nm + ' ' +
+        'мечется зрачок.\n\n' +
+        '«Запомни: я могу сделать с тобой что угодно, и тебе даже рот не откроют, — ' +
+        'говоришь ты тихо. — Иди и помни это». Ты снимаешь заклятие, и ' + pr + ' уходит ' +
+        'быстро, ни разу не обернувшись.';
+      v685Result(key, t, text);
+      return;
+    }
+
+    if (cmd === 'bo_free') {
+      v685Mood(-4, t);
+      text = 'Ты опускаешь палочку — и ' + nm + ' вдруг обмякает, будто из ' + vin + ' ' +
+        'вынули невидимые гвозди. ' + v685Cap(pr) + ' приваливается к стене, дышит часто ' +
+        'и растерянно ощупывает себя.\n\n' +
+        '«Что это было?» — спрашивает ' + pr + '. Ты пожимаешь плечами: «Ничего».';
+      v685Result(key, t, text);
+      return;
+    }
+
+    /* Неизвестный приказ — не оставляем игрока без выхода. */
+    text = 'Слово сходит с губ, но ничего не меняется: такого приказа ты не знаешь.';
+    v685Result(key, t, text);
+  }
+
+  /* ------------------------------------------------------------------
+     6. ВХОД В МЕНЮ: перекрываем каст ПО ЦЕЛИ
+     ------------------------------------------------------------------ */
+  var V685_MIND = {
+    'Империо': 1, 'Обливиэйт': 1, 'Конфундус': 1, 'Леггилименс': 1, 'Круцио': 1
+  };
+
+  var _v685CastOn = (typeof v674SpellCastOn === 'function') ? v674SpellCastOn : null;
+  if (_v685CastOn) {
+    v674SpellCastOn = function (name, key, target) {
+      if (target) {
+        try {
+          if (V685_MIND[key]) { v685MindMenu(key, target); return; }
+          if (V685_BODY_KEYS.indexOf(key) >= 0) {
+            try { target.__v685BodyKey = key; } catch (e) {}
+            v685BodyMenu(key, target);
+            return;
+          }
+        } catch (e) { /* ниже — обычный каст */ }
+      }
+      return _v685CastOn.apply(this, arguments);
+    };
+  }
+
+  /* ------------------------------------------------------------------
+     7. ЗАКЛИНАНИЯ В ЛЮБОМ МЕСТЕ, ГДЕ ЕСТЬ ЛЮДИ
+     Дома кнопку «🧙 Заклинания» ставит v669. На улице, в парке, в кафе
+     её не было вовсе — а Белла просила «даже на улице». Ставим ту же
+     кнопку перед блоком «Время» на любой площадке, кроме дома.
+     ------------------------------------------------------------------ */
+  var _v685AddAction = (typeof addAction === 'function') ? addAction : null;
+  var v685Inject = false;
+
+  if (_v685AddAction) {
+    addAction = function (label, fn, opts) {
+      if (v685Inject && /Перемотать по часам/.test(String(label || ''))) {
+        v685Inject = false;
+        try {
+          _v685AddAction.call(this, '🧙 Заклинания', function () {
+            try { if (typeof v669MagicMenu === 'function') v669MagicMenu(); } catch (e) {}
+          });
+        } catch (e) {}
+      }
+      return _v685AddAction.apply(this, arguments);
+    };
+  }
+
+  var _v685Render = (typeof renderActions === 'function') ? renderActions : null;
+  if (_v685Render) {
+    renderActions = function () {
+      var r;
+      var want = false;
+      try {
+        want = !!(!v685AtHome() && v685Magic() &&
+          typeof v669MagicMenu === 'function' &&
+          S && !S.dead && (S.age || 0) >= 3);
+      } catch (e) { want = false; }
+      v685Inject = want;
+      try { r = _v685Render.apply(this, arguments); }
+      finally { v685Inject = false; }
+      return r;
+    };
+  }
+
+  /* «Назад» из книги заклинаний звал addHomeActions — вне дома это
+     подмешивало домашние кнопки. Возвращаемся к текущей площадке. */
+  var _v685MagicBack = (typeof v669MagicMenuBack === 'function') ? v669MagicMenuBack : null;
+  if (_v685MagicBack) {
+    v669MagicMenuBack = function () {
+      try {
+        if (typeof refreshAll === 'function') { refreshAll(); return; }
+      } catch (e) {}
+      return _v685MagicBack.apply(this, arguments);
+    };
+  }
+
+  /* ------------------------------------------------------------------
+     8. «НЕ ВЫДАВАТЬ ЗАМУЖ» ДЕЙСТВУЕТ НА САМО СВАТОВСТВО
+     Оборачиваем каждый вход: приказ жив — вход молчит. Уже назначенные
+     сцены отменяются, а не показываются поверх приказа.
+     ------------------------------------------------------------------ */
+  function v685NoMarryOn() {
+    try { return !!(S && S.flags && S.flags.v685NoMarry); } catch (e) { return false; }
+  }
+
+  function v685WrapSkip(name) {
+    var f = null;
+    try { f = (typeof window !== 'undefined' && typeof window[name] === 'function') ? window[name] : null; } catch (e) {}
+    if (!f) { try { f = (typeof eval(name) === 'function') ? eval(name) : null; } catch (e2) { f = null; } }
+    if (!f) return;
+    var wrapped = function () {
+      if (v685NoMarryOn()) return false;
+      return f.apply(this, arguments);
+    };
+    try { window[name] = wrapped; } catch (e) {}
+    try { eval(name + ' = wrapped'); } catch (e) {}
+  }
+
+  v685WrapSkip('arrangedMarriageOffer');
+  v685WrapSkip('v611MarriagePressure');
+  v685WrapSkip('v613LatePressure');
+  v685WrapSkip('v619PityDue');
+
+  var _v685AEP = (typeof arrangedEventPending === 'function') ? arrangedEventPending : null;
+  if (_v685AEP) {
+    arrangedEventPending = function () {
+      try {
+        if (v685NoMarryOn() && S && S.arrangedEvent) {
+          S.arrangedEvent = null;
+          return false;
+        }
+      } catch (e) {}
+      return _v685AEP.apply(this, arguments);
+    };
+  }
+
+  var _v685V611 = (typeof v611EventPending === 'function') ? v611EventPending : null;
+  if (_v685V611) {
+    v611EventPending = function () {
+      try {
+        if (v685NoMarryOn() && S && S.v611Event &&
+            /parenttalk|forcewed|latewed|lateforce/.test(String(S.v611Event))) {
+          S.v611Event = null;
+          return false;
+        }
+      } catch (e) {}
+      return _v685V611.apply(this, arguments);
+    };
+  }
+
+  /* ------------------------------------------------------------------
+     9. ЭКСПОРТ ДЛЯ ПРОВЕРОК
+     ------------------------------------------------------------------ */
+  try {
+    window.v685MindMenu = v685MindMenu;
+    window.v685Cmd = v685Cmd;
+    window.v685Kind = v685Kind;
+    window.v685Parents = v685Parents;
+    window.v685NoMarryOn = v685NoMarryOn;
+    window.v685CancelMatch = v685CancelMatch;
+  } catch (e) {}
+})();
+
+/* мост window→global, дописан сборщиком */
+function v685MindMenu() { return window.v685MindMenu.apply(this, arguments); }
+function v685Cmd() { return window.v685Cmd.apply(this, arguments); }
+function v685Kind() { return window.v685Kind.apply(this, arguments); }
+function v685Parents() { return window.v685Parents.apply(this, arguments); }
+function v685NoMarryOn() { return window.v685NoMarryOn.apply(this, arguments); }
+function v685CancelMatch() { return window.v685CancelMatch.apply(this, arguments); }
 </script>
 <script>
 /* PWA: регистрация service worker (работа офлайн).
