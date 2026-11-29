@@ -6672,7 +6672,7 @@ function toggleSafe() {
 }
 
 /* ---------- ЭКРАН СОЗДАНИЯ ---------- */
-const GAME_VERSION = '7.23';
+const GAME_VERSION = '7.24';
 /* CREATE — глобал (var, а не const/let), чтобы инлайн-handler'ы в index.html
    (oninput="CREATE.name=this.value" и т.п.) могли его видеть. */
 var CREATE = { surname: '', name: '', patronymic: '', gender: 'female', religion: 'Ислам', nationality: 'татарка', appearance: {}, country: 'Россия', republic: '', city: 'Казань', conditions: [], family: 'both', sibling: 'none' };
@@ -67186,6 +67186,502 @@ function v686InjectBtn() { return window.v686InjectBtn.apply(this, arguments); }
 function openTicketMenu() { return window.openTicketMenu.apply(this, arguments); }
 function v686TicketPick() { return window.v686TicketPick.apply(this, arguments); }
 function v686TicketCity() { return window.v686TicketCity.apply(this, arguments); }
+</script>
+<script>
+/* ============================================================================
+   v6.87 — 7.24: КНОПКА ПОБЕГА, ВЕЩИ РОДИТЕЛЕЙ ПОСЛЕ ПЕРЕЕЗДА,
+   ЗДОРОВЬЕ ДЕТЕЙ И ЛЕЧЕНИЕ.
+
+   Белла (msg 2373): «Если девушку не заставляют выходить замуж зачем висит
+   кнопка сбежать из дома этой ночью, и когда персонаж переехал и во время
+   глажки и смены постели есть вещи родителей, и негде проверить здоровье
+   детей и лечить если надо».
+
+   Три вещи.
+
+   1. ПОБЕГ. Кнопка «🏃 Сбежать из дома этой ночью» стояла по
+      v614UnderPressure(), а тот считал давлением уже ОТКАЗ от сватовства
+      (arrangedRefused) — и после приказа «Не выдавайте меня замуж — никогда»
+      (v685NoMarry) кнопка оставалась висеть, хотя давления больше нет.
+      Теперь давлением считаются только ДЕЙСТВУЮЩИЕ флаги (сватовство
+      назначено, день принуждения, сваты пришли в этом году), приказ
+      Империо и «живи как хочешь» снимают кнопку, и сбегать можно только
+      из родительского дома.
+
+   2. ВЕЩИ РОДИТЕЛЕЙ. Глажка/стирка/смена белья делили мир на «с мужем» и
+      «не с мужем», а «не с мужем» молча значило «с родителями». После
+      переезда в своё жильё сцены продолжали гладить и заправлять кровати
+      родителей и брата/сестры. Теперь есть проверка «живёт с семьёй»
+      (родительский дом, дом бабушки и дедушки), а в своём жилье — только
+      свои вещи и вещи детей. Детская одежда показывается во всех ветках.
+
+   3. ЗДОРОВЬЕ ДЕТЕЙ. У ребёнка было поле health, но в меню его не видно и
+      лечить было нечем. Теперь в меню ребёнка строка «❤️ Здоровье: N/100»
+      и кнопка «🩺 Здоровье … — проверить и, если надо, вылечить»: померить
+      температуру, дать лекарство, вызвать врача на дом, отвезти в
+      больницу. Раз в день дети могут простудиться (чаще ослабленные,
+      голодные, у малышей), болезнь отнимает здоровье, лечится или проходит
+      сама. В списке детей больной ребёнок помечен.
+
+   Проект запрещает переписывать живые функции копиями без нужды; здесь
+   переписаны ровно те три бытовые сцены (их никто из слоёв не перекрывал)
+   и добавлены обёртки вокруг renderChildMenu / openChildrenMenu / v615Daily.
+   ============================================================================ */
+
+(function v687Fixes() {
+
+  /* ==========================================================================
+     ОБЩЕЕ: ЖИЛЬЁ И СЕМЬЯ
+     ========================================================================== */
+  function v687Flags() {
+    try { return (S && S.flags) ? S.flags : {}; } catch (e) { return {}; }
+  }
+
+  /* Живёт ли персонаж с роднёй: родительский дом или дом бабушки и дедушки.
+     Своё купленное/снятое жильё и дом мужа — уже не родительский дом. */
+  function v687HomeIsFamily() {
+    try {
+      if (typeof S === 'undefined' || !S) return false;
+      if (S.orphanLife) return false;
+      var h = S.home || {};
+      if (h.owned || h.rent) return false;
+      if (v687Flags().v614AtRent) return false;
+      var t = String(h.type || '');
+      if (!t) return true;
+      return /родительск|дом бабушки|у мамы|у папы/i.test(t);
+    } catch (e) { return false; }
+  }
+
+  /* Как называть старших, с которыми живёт персонаж, в родительном падеже. */
+  function v687KinWord() {
+    try {
+      if (S.family === 'grandparents') return 'бабушки и дедушки';
+      return 'родителей';
+    } catch (e) { return 'родителей'; }
+  }
+
+  /* ==========================================================================
+     1. КНОПКА ПОБЕГА — ТОЛЬКО ПОД ДЕЙСТВУЮЩИМ ДАВЛЕНИЕМ
+     ========================================================================== */
+  /* Давление — это назначенное сватовство и принуждение, а не прошлый отказ
+     и не пережитый год сопротивления. Приказ «не выдавайте замуж» и «живи
+     как хочешь» снимают давление полностью. Сбегать можно только из
+     родительского дома: из своего жилья «сбегать из дома» некуда. */
+  function v687UnderPressure() {
+    try {
+      var f = v687Flags();
+      if (f.v685NoMarry || f.v685Free) return false;
+      if (!v687HomeIsFamily()) return false;
+      var y = (S.date && S.date.year) || 0;
+      return !!(f.arrangedForceStage || f.lateForceDay || f.forceNextDay || f['offerQueued-' + y] || f.arrangedWarned);
+    } catch (e) { return false; }
+  }
+
+  /* ==========================================================================
+     2. ВЕЩИ РОДИТЕЛЕЙ — ТОЛЬКО В РОДИТЕЛЬСКОМ ДОМЕ
+     ========================================================================== */
+  function v687ClothesWord() {
+    /* «Одежда родителей» / «Одежда бабушки и дедушки» */
+    try { return S.family === 'grandparents' ? 'бабушки и дедушки' : 'родителей'; }
+    catch (e) { return 'родителей'; }
+  }
+
+  function v687IronClothes() {
+    S.stats.energy = clamp(S.stats.energy - 6, 0, 100);
+    S.stats.mood = clamp(S.stats.mood + 4, 0, 100);
+    advanceHours(1);
+    commit();
+    SFX.play('steam');
+    const n = S.wardrobe.length;
+    let extra = '';
+    if (v612LivesWithHusband()) {
+      extra = ' Гладишь и вещи мужа — его рубашки, брюки и рабочие вещи ложатся аккуратными стопками: завтра он пойдёт в чистом. Одежда твоих родителей и родных братьев/сестёр больше не в этом доме — ты теперь хозяйка своего дома.';
+    } else if (v687HomeIsFamily()) {
+      if (S.sibling) extra = ' Гладишь и вещи ' + sibName() + ' — завтра ' + S.sibling.name + ' пойдёт в чистеньком.';
+      if (S.family !== 'none') extra += ' Одежда ' + v687ClothesWord() + ' тоже выглажена — аккуратные стопки на полке.';
+    } else if (S.kids.length) {
+      extra = ' Гладишь только свои вещи и вещи своих детей — посторонних вещей в этом доме нет.';
+    } else {
+      extra = ' Гладишь только свои вещи — ты живёшь в своём доме, и порядок в нём твой.';
+    }
+    if (S.kids.length && extra.indexOf('дет') < 0) extra += ' Детская одежда тоже выглажена — по стопочкам на полке.';
+    say('Ты включаешь утюг и аккуратно гладишь: платья, хиджабы, рубашки, постельное бельё и полотенца. Вещи пахнут чистотой и лежат ровными стопками.' + (n ? ' В твоём гардеробе ' + n + ' ' + (n % 10 === 1 && n % 100 !== 11 ? 'вещь' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'вещи' : 'вещей')) + ' — всё выглажено.' : '') + extra);
+  }
+
+  function v687LaundryHome() {
+    S.stats.energy = clamp(S.stats.energy - 7, 0, 100);
+    S.stats.mood = clamp(S.stats.mood + 4, 0, 100);
+    advanceHours(1);
+    commit();
+    SFX.play(hasAppliance('washer') ? 'washer' : 'wash');
+    const washer = hasAppliance('washer');
+    const list = [];
+    if (S.wardrobe.length) list.push('твои вещи (' + S.wardrobe.length + ')');
+    if (v612LivesWithHusband()) list.push('рубашки и брюки мужа');
+    else if (v687HomeIsFamily()) {
+      if (S.sibling) list.push('вещи ' + sibName());
+      if (S.family !== 'none') list.push('одежду ' + v687ClothesWord());
+    }
+    if (S.kids.length) list.push('детскую одежду');
+    const who = list.length ? list.join(', ') : 'свою одежду';
+    const method = washer ? 'Стиральная машина жужжит, загружаешь бельё, засыпаешь порошок и включаешь программу.' : 'Ты набираешь таз тёплой воды, трёшь мылом и стираешь вручную. Усталые руки, но чистое бельё — приятно.';
+    say('Стирка! ' + method + ' Теперь чисто: ' + who + '.');
+  }
+
+  function v687ChangeBeds() {
+    S.stats.energy = clamp(S.stats.energy - 5, 0, 100);
+    S.stats.mood = clamp(S.stats.mood + 3, 0, 100);
+    commit();
+    SFX.play('linen');
+    let who = 'Своей постели';
+    const extra = [];
+    if (v612LivesWithHusband()) extra.push('мужа');
+    else if (v687HomeIsFamily()) {
+      if (S.sibling) extra.push('брата/сестры');
+      if (S.family !== 'none') extra.push(v687ClothesWord());
+    }
+    if (S.kids.length) extra.push('детских кроваток');
+    if (extra.length) who += ' и постелей ' + extra.join(', ');
+    say('Ты меняешь свежее бельё на ' + who.toLowerCase() + '. Чистые простыни, наволочки, пододеяльники. Запах свежести и уюта. Кровать манит лечь спать.');
+  }
+
+  /* ==========================================================================
+     3. ЗДОРОВЬЕ ДЕТЕЙ
+     ========================================================================== */
+  function v687Boy(k) { return !!(k && k.gender === 'male'); }
+
+  function v687DaysText(n) {
+    n = Math.max(1, Math.round(n));
+    const a = n % 10, b = n % 100;
+    if (b >= 11 && b <= 14) return n + ' дней';
+    if (a === 1) return n + ' день';
+    if (a >= 2 && a <= 4) return n + ' дня';
+    return n + ' дней';
+  }
+
+  function v687HealthWord(h) {
+    h = Math.round(h);
+    if (h >= 85) return 'крепкое здоровье';
+    if (h >= 65) return 'здоровье в норме';
+    if (h >= 45) return 'здоровье ослаблено';
+    if (h >= 25) return 'слабое здоровье, нужен врач';
+    return 'очень плохо, нужна срочная помощь';
+  }
+
+  function v687IllName(sev) {
+    if (sev >= 3) return 'воспаление лёгких';
+    if (sev >= 2) return Math.random() < 0.5 ? 'ангина' : 'кишечная инфекция';
+    return 'простуда';
+  }
+
+  function v687IllDays(k) {
+    var d = (k && k.ill && k.ill.days) || 0;
+    return Math.max(1, d + 1);
+  }
+
+  function v687HealthLine(k) {
+    var h = Math.round(Number(k.health));
+    if (isNaN(h)) h = 70;
+    var s = '❤️ Здоровье: ' + h + '/100 — ' + v687HealthWord(h) + '.';
+    if (k.ill) s += ' 🤒 Болеет: ' + k.ill.name + ', уже ' + v687DaysText(v687IllDays(k)) + '.';
+    else s += ' Не болеет.';
+    return s;
+  }
+
+  function v687HealthButton(k) {
+    var h = Math.round(Number(k.health));
+    if (isNaN(h)) h = 70;
+    return '🩺 Здоровье ' + k.name + ': ' + h + ' из 100' + (k.ill ? ' — болеет, ' + k.ill.name : ' — не болеет') + '. Проверить и вылечить';
+  }
+
+  /* Сцена здоровья: что с ребёнком и чем лечить. */
+  function v687HealthMenu(k) {
+    if (typeof normKid === 'function') k = normKid(k);
+    clearActions();
+    divider('🩺 Здоровье: ' + k.name);
+    var lines = [];
+    lines.push(v687HealthLine(k));
+    if (k.ill) {
+      lines.push('Нужно лечение. Лекарство помогает при лёгкой болезни, врач на дом справляется с простудой и ангиной, больница — с тяжёлой болезнью. Если болезнь не лечить, она отнимает здоровье каждый день.');
+    } else if (Math.round(k.health) < 45) {
+      lines.push('Болезни сейчас нет, но здоровье слабое: стоит показать врачу и лучше кормить, купать и вовремя укладывать спать.');
+    } else {
+      lines.push('Сейчас всё в порядке. Плановый осмотр не помешает.');
+    }
+    say(lines.join('\n'));
+    if (k.ill) {
+      addAction('🌡️ Померить температуру', function () { v687Temp(k); });
+      addAction('💊 Дать лекарство — ' + money(400), function () { v687Medicine(k); });
+      addAction('🩺 Вызвать врача на дом — ' + money(1500), function () { v687Doctor(k); });
+      addAction('🏥 Отвезти в больницу — ' + money(4000), function () { v687Hospital(k); });
+    } else {
+      addAction('🩺 Плановый осмотр у врача — ' + money(1500), function () { v687Checkup(k); });
+    }
+    addAction('🔙 Назад к ' + k.name, function () { renderChildMenu(k); });
+  }
+
+  function v687Pay(cost) {
+    if (S.stats.money < cost) return false;
+    S.stats.money -= cost;
+    return true;
+  }
+
+  function v687NoMoney(cost, k) {
+    clearActions();
+    divider('💰 Не хватает денег');
+    say('Нужно ' + money(cost) + ', а у тебя ' + money(S.stats.money) + '. Придётся обойтись лекарством, которое есть под рукой, или подождать, пока появятся деньги. Больного ребёнка нельзя оставлять без помощи — попробуй заработать или выбрать лечение подешевле.');
+    addAction('🔙 Назад к ' + k.name, function () { v687HealthMenu(k); });
+  }
+
+  function v687Temp(k) {
+    clearActions();
+    divider('🌡️ Температура: ' + k.name);
+    var sev = k.ill ? (k.ill.sev || 1) : 0;
+    var t, advice;
+    if (!k.ill) {
+      t = '36,6 — температура нормальная';
+      advice = 'Ребёнок здоров. Если появится вялость, насморк или жалобы — загляни сюда снова.';
+    } else if (sev <= 1) {
+      t = '37,3 — небольшая температура, насморк и кашель';
+      advice = 'Это простуда. Хватит лекарства и покоя; врач на дом нужен, если станет хуже.';
+    } else if (sev === 2) {
+      t = '38,4 — высокая температура, горло красное';
+      advice = 'Это уже не простая простуда. Лучше вызвать врача на дом или дать лекарство и следить; при ухудшении — больница.';
+    } else {
+      t = '39,2 и выше — сильный жар и тяжёлый кашель';
+      advice = 'Опасно. Нужно везти в больницу: лекарство и врач на дом с такой болезнью не справятся.';
+    }
+    say('Ты ставишь градусник ' + (v687Boy(k) ? 'ему' : 'ей') + ' под мышку и ждёшь. Потом смотришь: ' + t + '.\\n\\n' + advice);
+    addAction('🔙 Назад к ' + k.name, function () { v687HealthMenu(k); });
+  }
+
+  function v687Medicine(k) {
+    if (!k.ill) { renderChildMenu(k); return; }
+    if (!v687Pay(400)) { v687NoMoney(400, k); return; }
+    var sev = k.ill.sev || 1;
+    var chance = sev <= 1 ? 0.65 : (sev === 2 ? 0.3 : 0.05);
+    k.health = clamp(k.health + 8, 0, 100);
+    commit();
+    SFX.play('water');
+    var cured = Math.random() < chance;
+    clearActions();
+    divider('💊 Лекарство: ' + k.name);
+    if (cured) {
+      k.ill = null;
+      k.mood = clamp(k.mood + 4, 0, 100);
+      commit();
+      say('Ты даёшь ' + k.name + ' лекарство, укрываешь одеялом и поишь тёплым чаем. К вечеру жар спадает, ' + (v687Boy(k) ? 'он' : 'она') + ' засыпает спокойно — болезнь отступила. Здоровье: ' + Math.round(k.health) + '/100.');
+    } else {
+      say('Ты даёшь ' + k.name + ' лекарство. Становится немного легче, но болезнь не отступает: ' + k.ill.name + ' нужно лечить сильнее — врачом или в больнице. Здоровье: ' + Math.round(k.health) + '/100.');
+    }
+    addAction('🔙 Назад к ' + k.name, function () { v687HealthMenu(k); });
+  }
+
+  function v687Doctor(k) {
+    if (!k.ill) { renderChildMenu(k); return; }
+    if (!v687Pay(1500)) { v687NoMoney(1500, k); return; }
+    var sev = k.ill.sev || 1;
+    k.health = clamp(k.health + (sev >= 3 ? 8 : 20), 0, 100);
+    commit();
+    SFX.play('door');
+    clearActions();
+    divider('🩺 Врач: ' + k.name);
+    if (sev >= 3) {
+      say('Врач приезжает, слушает дыхание и хмурится: «Воспаление лёгких, дома не вылечить. Везти в больницу, и немедленно». Он оставляет направление и уезжает, а ' + k.name + ' лежит с мокрым от жара лбом.');
+    } else {
+      k.ill = null;
+      k.mood = clamp(k.mood + 6, 0, 100);
+      commit();
+      say('Врач приезжает, осматривает ' + k.name + ', слушает и выписывает лечение. Уколы, таблетки, тёплое питьё — и к утру жар спадает. «Здоровье хрупкое, — говорит врач. — Следите за сном и едой». Здоровье: ' + Math.round(k.health) + '/100.');
+    }
+    addAction('🔙 Назад к ' + k.name, function () { v687HealthMenu(k); });
+  }
+
+  function v687Hospital(k) {
+    if (!v687Pay(4000)) { v687NoMoney(4000, k); return; }
+    k.health = clamp(k.health + 35, 0, 100);
+    k.ill = null;
+    k.mood = clamp(k.mood - 6, 0, 100);
+    commit();
+    if (typeof advanceHours === 'function') advanceHours(4);
+    SFX.play('door');
+    clearActions();
+    divider('🏥 Больница: ' + k.name);
+    say('Ты собираешь ' + k.name + ' и везёшь в больницу. Врачи принимают, осматривают, ставят капельницу и капают лекарства. Несколько часов в коридоре — и температура спадает, дыхание становится ровным. «Всё самое опасное позади», — говорит врач. Дома ты укладываешь ' + (v687Boy(k) ? 'его' : 'её') + ' спать и не отходишь до вечера. Здоровье: ' + Math.round(k.health) + '/100.');
+    addAction('🔙 Назад к ' + k.name, function () { v687HealthMenu(k); });
+  }
+
+  function v687Checkup(k) {
+    if (!v687Pay(1500)) { v687NoMoney(1500, k); return; }
+    k.health = clamp(k.health + 8, 0, 100);
+    commit();
+    SFX.play('door');
+    clearActions();
+    divider('🩺 Осмотр: ' + k.name);
+    say('Врач осматривает ' + k.name + ': слушает дыхание, проверяет горло и живот. «Здоров», — говорит он' + (Math.round(k.health) < 60 ? ' и советует больше гулять, хорошо есть и спать вовремя.' : ' и советует беречь сон и вовремя кормить.') + ' Здоровье: ' + Math.round(k.health) + '/100.');
+    addAction('🔙 Назад к ' + k.name, function () { v687HealthMenu(k); });
+  }
+
+  /* Дневное течение болезни: заражение, ухудшение, самостоятельное
+     выздоровление. Лечение даёт мгновенный эффект в действиях выше. */
+  function v687KidHealthDaily() {
+    try {
+      if (!S || S.dead || !S.kids) return;
+      var changed = false;
+      S.kids.forEach(function (k0) {
+        var k = (typeof normKid === 'function') ? normKid(k0) : k0;
+        if (!k) return;
+        if (k.health == null) k.health = 70;
+        var away = !!(k.livesElsewhere || k.married || k.age >= 18);
+        if (away) {
+          if (k.ill) { k.ill.days = (k.ill.days || 0) + 1; if (k.ill.days > 10) k.ill = null; }
+          return;
+        }
+        if (!k.ill) {
+          var chance = 0.002;
+          if (k.age < 3) chance += 0.003;
+          if (k.health < 50) chance += 0.006;
+          if (k.hunger != null && k.hunger < 30) chance += 0.004;
+          if (k.clean != null && k.clean < 50) chance += 0.004;
+          if (Math.random() < chance) {
+            var sev = Math.random() < 0.7 ? 1 : 2;
+            k.ill = { name: v687IllName(sev), sev: sev, days: 0 };
+            if (typeof addHistory === 'function') addHistory('Здоровье: ' + k.name + ' — ' + k.ill.name + '.');
+            changed = true;
+          }
+          return;
+        }
+        var ill = k.ill;
+        ill.days = (ill.days || 0) + 1;
+        k.health = clamp(k.health - (ill.sev >= 2 ? 2 : 1), 0, 100);
+        changed = true;
+        if (ill.sev === 2 && ill.days >= 4 && Math.random() < 0.15) {
+          ill.sev = 3;
+          ill.name = v687IllName(3);
+          if (typeof addHistory === 'function') addHistory('Здоровье: у ' + k.name + ' стало хуже — ' + ill.name + '.');
+        }
+        var recover = false;
+        if (ill.sev <= 1) recover = ill.days >= 3 && Math.random() < 0.4;
+        else if (ill.sev === 2) recover = ill.days >= 6 && Math.random() < 0.2;
+        else recover = ill.days >= 10 && Math.random() < 0.1;
+        if (recover) {
+          k.ill = null;
+          k.health = clamp(k.health + 5, 0, 100);
+          if (typeof addHistory === 'function') addHistory('Здоровье: ' + k.name + ' снова в норме — болезнь прошла сама.');
+        }
+      });
+      if (changed && typeof commit === 'function') commit();
+    } catch (e) {}
+  }
+
+  /* ==========================================================================
+     ОБЁРТКИ: МЕНЮ РЕБЁНКА, СПИСОК ДЕТЕЙ, ДНЕВНОЙ ТИК
+     ========================================================================== */
+  /* В меню ребёнка дописываем строку здоровья к уже готовому тексту (после
+     say, чтобы не ломать расширитель рода v6.86) и ставим кнопку здоровья
+     перед «Ко всем детям». */
+  var _v687ChildMenu = null;
+  try { _v687ChildMenu = (typeof renderChildMenu === 'function') ? renderChildMenu : null; } catch (e) {}
+  if (!_v687ChildMenu) { try { _v687ChildMenu = window.renderChildMenu; } catch (e) {} }
+
+  function v687RenderChildMenu(k, keepText) {
+    if (typeof _v687ChildMenu !== 'function') return;
+    _v687ChildMenu.apply(this, arguments);
+    try {
+      if (!k) return;
+      if (typeof normKid === 'function') k = normKid(k);
+      if (!keepText) {
+        var sc = null;
+        try { sc = document.getElementById('scene-text'); } catch (e2) {}
+        if (sc) {
+          var t = sc.textContent || '';
+          if (t.indexOf('❤️ Здоровье:') < 0) {
+            var line = v687HealthLine(k);
+            sc.textContent = t + '\n' + line;
+            try { if (typeof voiceSay === 'function') voiceSay(line); } catch (e3) {}
+          }
+        }
+      }
+      var box = null;
+      try { box = document.getElementById('actions'); } catch (e4) {}
+      if (box) {
+        var back = null;
+        var btns = box.querySelectorAll ? box.querySelectorAll('button') : [];
+        for (var i = 0; i < btns.length; i++) {
+          var tx = btns[i].textContent || '';
+          if (tx.indexOf('Ко всем детям') >= 0) { back = btns[i]; break; }
+        }
+        if (back && back.remove) back.remove();
+        addAction(v687HealthButton(k), function () { v687HealthMenu(k); });
+        addAction('🔙 Ко всем детям', function () { openChildrenMenu(); });
+      }
+    } catch (e5) {}
+  }
+
+  /* В списке детей больной ребёнок помечен, ослабленный — тоже. */
+  var _v687Kids = null;
+  try { _v687Kids = (typeof openChildrenMenu === 'function') ? openChildrenMenu : null; } catch (e) {}
+  if (!_v687Kids) { try { _v687Kids = window.openChildrenMenu; } catch (e) {} }
+
+  function v687OpenChildrenMenu() {
+    if (typeof _v687Kids !== 'function') return;
+    _v687Kids.apply(this, arguments);
+    try {
+      var box = null;
+      try { box = document.getElementById('actions'); } catch (e2) {}
+      if (!box || !box.querySelectorAll || !S || !S.kids) return;
+      var btns = box.querySelectorAll('button');
+      for (var i = 0; i < btns.length; i++) {
+        var b = btns[i];
+        var t = b.textContent || '';
+        for (var j = 0; j < S.kids.length; j++) {
+          var k = S.kids[j];
+          if (!k || t.indexOf(k.name + ' · ') !== 0) continue;
+          if (typeof normKid === 'function') k = normKid(k);
+          var add = '';
+          if (k.ill) add = ' · 🤒 ' + k.ill.name;
+          else if (Math.round(k.health) < 60) add = ' · ❤️ ' + Math.round(k.health) + '/100';
+          if (add && t.indexOf(add) < 0) b.textContent = t + add;
+          break;
+        }
+      }
+    } catch (e3) {}
+  }
+
+  /* Дневной тик: цепляемся за v615Daily, не переписывая его. */
+  var _v687Daily = null;
+  try { _v687Daily = (typeof v615Daily === 'function') ? v615Daily : null; } catch (e) {}
+  if (!_v687Daily) { try { _v687Daily = window.v615Daily; } catch (e) {} }
+
+  function v687Daily() {
+    if (typeof _v687Daily === 'function') {
+      try { _v687Daily.apply(this, arguments); } catch (e) {}
+    }
+    v687KidHealthDaily();
+  }
+
+  /* ==========================================================================
+     ПУБЛИКАЦИЯ: window + голое имя (как в v6.85/6.86)
+     ========================================================================== */
+  function v687Publish(name, fn) {
+    try { window[name] = fn; } catch (e) {}
+    try { eval(name + ' = window.' + name); } catch (e) {}
+  }
+
+  v687Publish('v614UnderPressure', v687UnderPressure);
+  v687Publish('ironClothes', v687IronClothes);
+  v687Publish('laundryHome', v687LaundryHome);
+  v687Publish('changeBeds', v687ChangeBeds);
+  v687Publish('renderChildMenu', v687RenderChildMenu);
+  v687Publish('openChildrenMenu', v687OpenChildrenMenu);
+  v687Publish('v615Daily', v687Daily);
+  v687Publish('v687HomeIsFamily', v687HomeIsFamily);
+  v687Publish('v687UnderPressure', v687UnderPressure);
+  v687Publish('v687HealthMenu', v687HealthMenu);
+  v687Publish('v687KidHealthDaily', v687KidHealthDaily);
+  v687Publish('v687HealthLine', v687HealthLine);
+})();
+
 </script>
 <script>
 /* PWA: регистрация service worker (работа офлайн).
