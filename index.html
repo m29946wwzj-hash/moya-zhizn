@@ -699,11 +699,11 @@ function cityVenues(country, city) {
   const mideast = ['Турция', 'Саудовская Аравия', 'ОАЭ', 'Египет'].includes(country);
   const v = [
     { id: k + '::street',  type: 'street',  name: 'Центральная улица' },
-    { id: k + '::mall',    type: 'mall',    name: 'Торговый центр «Восток»' },
+    { id: k + '::mall',    type: 'mall',    name: v677MallNameIn(country, city) },
     { id: k + '::market',  type: 'market',  name: 'Городской рынок' },
     { id: k + '::park',    type: 'park',    name: 'Центральный парк' },
     { id: k + '::cafe',    type: 'cafe',    name: 'Кафе «Уют»' },
-    { id: k + '::school',  type: 'school',  name: 'Школа №1' },
+    { id: k + '::school',  type: 'school',  name: v677SchoolNameIn(country, city) },
   ];
   if (city === 'Москва' || city === 'Санкт-Петербург' || city === 'Екатеринбург' || city === 'Новосибирск' ||
       city === 'Лондон' || city === 'Париж' || city === 'Берлин' || city === 'Нью-Йорк' || city === 'Пекин' ||
@@ -716,17 +716,17 @@ function cityVenues(country, city) {
   v.push({ id: k + '::hospital', type: 'hospital', name: 'Больница' });
   v.push({ id: k + '::station', type: 'station', name: 'Вокзал' });
   v.push({ id: k + '::airport', type: 'airport', name: 'Аэропорт' });
-  v.push({ id: k + '::cinema', type: 'cinema', name: 'Кинотеатр «Звёздный»' });
+  v.push({ id: k + '::cinema', type: 'cinema', name: v677CinemaNameIn(country, city) });
   v.push({ id: k + '::library', type: 'library', name: 'Городская библиотека' });
   v.push({ id: k + '::pharmacy', type: 'pharmacy', name: 'Аптека' });
-  v.push({ id: k + '::gym', type: 'gym', name: 'Спортзал «Сила»' });
+  v.push({ id: k + '::gym', type: 'gym', name: v677GymNameIn(country, city) });
   v.push({ id: k + '::amusement', type: 'amusement', name: 'Парк аттракционов' });
   v.push({ id: k + '::playground', type: 'playground', name: 'Детская площадка' });
-  v.push({ id: k + '::kindergarten', type: 'kindergarten', name: v677KgName() });
+  v.push({ id: k + '::kindergarten', type: 'kindergarten', name: v677KgNameIn(country, city) });
   v.push({ id: k + '::orphanage', type: 'orphanage', name: 'Детский дом' });
   v.push({ id: k + '::babyhome', type: 'babyhome', name: 'Дом малютки' });
   /* Множество новых локаций в каждом городе */
-  v.push({ id: k + '::bank', type: 'bank', name: 'Банк «Восточный»' });
+  v.push({ id: k + '::bank', type: 'bank', name: v677BankNameIn(country, city) });
   v.push({ id: k + '::post', type: 'post', name: 'Почта' });
   v.push({ id: k + '::salon', type: 'salon', name: 'Салон красоты «Шик»' });
   v.push({ id: k + '::bakery', type: 'bakery', name: 'Пекарня «Тёплый хлеб»' });
@@ -787,15 +787,15 @@ function buildExtraVenues(v, country, city) {
       idx++;
     });
   });
-  EDU_LISTS.school.forEach(function (name) {
+  v677EduList('school', country, city).forEach(function (name) {
     v.push({ id: k + '::eschool' + idx, type: 'school', edu: true, name: name });
     idx++;
   });
-  EDU_LISTS.college.forEach(function (name) {
+  v677EduList('college', country, city).forEach(function (name) {
     v.push({ id: k + '::ecollege' + idx, type: 'college', edu: true, name: name });
     idx++;
   });
-  EDU_LISTS.university.forEach(function (name) {
+  v677EduList('university', country, city).forEach(function (name) {
     v.push({ id: k + '::euni' + idx, type: 'university', edu: true, name: name });
     idx++;
   });
@@ -844,7 +844,7 @@ function venueDesc(v, country, city) {
     case 'street':
       return `Ты на центральной улице города ${city} (${country}). Тротуары заполнены прохожими, витрины светятся, кое-где звучит музыка. Вокруг: ${v.name}, торговый центр, рынок, парк, кафе. Можно пойти, куда захочешь.`;
     case 'mall':
-      return `Большой торговый центр в ${city}. Три этажа магазинов: одежда и бренды, продукты, мусульманские товары, свадебный салон, магазин для взрослых, мебель, техника и посуда. Эскалаторы гудят, воздух пахнет кофе и парфюмом.`;
+      return `${v677MallNameIn(country, city)} в ${city}. Три этажа магазинов: одежда и бренды, продукты, мусульманские товары, свадебный салон, магазин для взрослых, мебель, техника и посуда. Эскалаторы гудят, воздух пахнет кофе и парфюмом.`;
     case 'market':
       return `Колоритный рынок ${city}: ряды с фруктами, овощами, специями, сладостями, тканями и одеждой. Продавцы громко зазывают покупателей, цены торгуются.`;
     case 'park':
@@ -852,7 +852,7 @@ function venueDesc(v, country, city) {
     case 'cafe':
       return `Уютное кафе в центре ${city}. Пахнет свежей выпечкой и кофе. Мягкие кресла, тихая музыка, приветливые официанты.`;
     case 'school':
-      return `Школа №1 города ${city}. Коридоры гудят голосами школьников, звонки сменяют друг друга. Классы, спортзал, столовая.`;
+      return `${v677SchoolNameIn(country, city)} города ${city}. Коридоры гудят голосами школьников, звонки сменяют друг друга. Классы, спортзал, столовая.`;
     case 'college':
       return `Колледж в ${city}: практические мастерские, кабинеты, студенты в спецодежде. Можно получить профессию за несколько лет.`;
     case 'university':
@@ -868,13 +868,13 @@ function venueDesc(v, country, city) {
     case 'airport':
       return `Аэропорт ${city}: просторный терминал, табло вылетов, стойки регистрации. Здесь можно улететь самолётом в любую точку мира — быстро, но дороже, чем поездом.`;
     case 'cinema':
-      return `Кинотеатр «Звёздный» в ${city}. Афиши новых фильмов, запах попкорна, мягкие кресла в тёмном зале. Свет гаснет — и начинается история.`;
+      return `${v677CinemaNameIn(country, city)} в ${city}. Афиши новых фильмов, запах попкорна, мягкие кресла в тёмном зале. Свет гаснет — и начинается история.`;
     case 'library':
       return `Городская библиотека ${city}: стеллажи с книгами до потолка, тишина, запах старой бумаги. Здесь можно читать часами.`;
     case 'pharmacy':
       return `Аптека в ${city}: витрины с лекарствами, весы, вежливый фармацевт в белом халате. Можно купить витамины и лечебные средства.`;
     case 'gym':
-      return `Спортзал «Сила» в ${city}: тренажёры, гантели, зеркала во всю стену. Пахнет потом и мотивацией.`;
+      return `${v677GymNameIn(country, city)} в ${city}: тренажёры, гантели, зеркала во всю стену. Пахнет потом и мотивацией.`;
     case 'amusement':
       return `Парк аттракционов в ${city}: карусели, колесо обозрения, сладкая вата, детский смех и громкая музыка. Радость на каждом шагу.`;
     case 'playground':
@@ -884,7 +884,7 @@ function venueDesc(v, country, city) {
     case 'orphanage':
       return `Детский дом в ${city}: светлое здание с большими окнами. Дети здесь растут без родителей — им очень нужны любовь и забота. Усыновить ребёнка можно с 16 лет.`;
     case 'bank':
-      return `Банк «Восточный» в ${city}: мраморные полы, очереди в кассу, менеджеры в строгих костюмах. Можно открыть вклад и копить проценты.`;
+      return `${v677BankNameIn(country, city)} в ${city}: мраморные полы, очереди в кассу, менеджеры в строгих костюмах. Можно открыть вклад и копить проценты.`;
     case 'post':
       return `Почта в ${city}: прилавки с марками и конвертами, за стеклом — ворох посылок. Пахнет бумагой и клеем. Можно отправить открытку или получить посылку.`;
     case 'salon':
@@ -6672,7 +6672,7 @@ function toggleSafe() {
 }
 
 /* ---------- ЭКРАН СОЗДАНИЯ ---------- */
-const GAME_VERSION = '7.14';
+const GAME_VERSION = '7.15';
 /* CREATE — глобал (var, а не const/let), чтобы инлайн-handler'ы в index.html
    (oninput="CREATE.name=this.value" и т.п.) могли его видеть. */
 var CREATE = { surname: '', name: '', patronymic: '', gender: 'female', religion: 'Ислам', nationality: 'татарка', appearance: {}, country: 'Россия', republic: '', city: 'Казань', conditions: [], family: 'both', sibling: 'none' };
@@ -8124,11 +8124,11 @@ function toggleTravelMode() {
 function addStreetMoves() {
   const k = S.country + '::' + S.city + '::';
   const places = [
-    ['mall', 'Торговый центр'],
+    ['mall', v677MallName()],
     ['market', 'Городской рынок'],
     ['park', 'Центральный парк'],
     ['cafe', 'Кафе «Уют»'],
-    ['school', 'Школа №1'],
+    ['school', v677SchoolName()],
     ['college', 'Колледж'],
     ['university', 'Университет'],
     ['mosque', 'Мечеть'],
@@ -8136,15 +8136,15 @@ function addStreetMoves() {
     ['hospital', 'Больница'],
     ['station', 'Вокзал'],
     ['airport', 'Аэропорт'],
-    ['cinema', 'Кинотеатр «Звёздный»'],
+    ['cinema', v677CinemaName()],
     ['library', 'Библиотека'],
     ['pharmacy', 'Аптека'],
-    ['gym', 'Спортзал «Сила»'],
+    ['gym', v677GymName()],
     ['amusement', 'Парк аттракционов'],
     ['playground', 'Детская площадка'],
     ['kindergarten', v677KgName()],
     ['orphanage', 'Детский дом'],
-    ['bank', 'Банк «Восточный»'],
+    ['bank', v677BankName()],
     ['post', 'Почта'],
     ['salon', 'Салон красоты «Шик»'],
     ['bakery', 'Пекарня «Тёплый хлеб»'],
@@ -10467,7 +10467,7 @@ function openGraduationMenu() {
 function pickEduList(type) {
   const label = type === 'college' ? 'Колледжи' : 'Университеты';
   say('Вот список ' + label.toLowerCase() + ' города. Выбери, куда поступишь.');
-  renderPickerPage(EDU_LISTS[type], '🏫 ' + label, name => {
+  renderPickerPage(v677EduList(type), '🏫 ' + label, name => {
     const e = S.education;
     e.schoolGraduated = true;
     enrollEdu(type, name);
@@ -59474,10 +59474,11 @@ function v673HealthMenu() { return window.v673HealthMenu.apply(this, arguments);
   }
 
   v674VeelaSpell = function () {
-    /* v6.77: вейлой можно стать до замужества — достаточно любимого
-       человека рядом. Гейт мужа оставлен для остальных сцен v6.74:
-       здесь он расширен, но не отменён. */
-    if (!v674Ok() && !(S && S.partner)) { if (typeof say === 'function') say('Сейчас не время.'); return; }
+    /* v6.77: вейлой можно стать и до замужества, и вовсе без любимого
+       человека — превращение касается только её. Гейт мужа остаётся
+       у остальных сцен v6.74, здесь он снят. */
+    if (typeof SAFE_MODE !== 'undefined' && SAFE_MODE) { if (typeof say === 'function') say('Сейчас не время.'); return; }
+    if (typeof isAdult === 'function' && !isAdult()) { if (typeof say === 'function') say('Сейчас не время.'); return; }
     if (!v674HasMagic()) { if (typeof say === 'function') say('Палочка в руке молчит: магии в тебе пока нет.'); return; }
     if (v674IsVeela()) {
       /* Один список на весь экран: заголовок, текст и выход стоят
@@ -59513,8 +59514,9 @@ function v673HealthMenu() { return window.v673HealthMenu.apply(this, arguments);
           'неслышным, голову хочется держать высоко. В комнате пахнет — не духами, ' +
           'а чем-то таким, от чего у любого мужчины в горле пересыхает.');
       say('Ты не просто красивая. Ты теперь другая порода — та, перед которой ' +
-          'люди замолкают, а мужчины теряют свою взрослость. И твой муж — тоже человек.');
-      say(hus + ' ' + rx[0] + '. ' + rx[1]);
+          'люди замолкают, а мужчины теряют свою взрослость.' +
+          ((S && S.partner) ? ' И твой муж — тоже человек.' : ''));
+      if (S && S.partner) say(hus + ' ' + rx[0] + '. ' + rx[1]);
     }
     try {
       S.char.beauty = Math.max(Number(S.char.beauty || 50), 99);
@@ -59530,7 +59532,7 @@ function v673HealthMenu() { return window.v673HealthMenu.apply(this, arguments);
       try { SFX.play('heart'); } catch (e) {}
     }
     if (typeof commit === 'function') { try { commit(); } catch (e) {} }
-    v674Push('💄 Подойти к нему и посмотреть, что будет', function () {
+    if (S && S.partner) v674Push('💄 Подойти к нему и посмотреть, что будет', function () {
       if (typeof say === 'function') {
         say('Ты подходишь вплотную. ' + hus + ' смотрит на тебя снизу, если сидит, ' +
             'и ты впервые видишь, как взрослый мужчина не знает, куда деть руки. ' +
@@ -59568,7 +59570,7 @@ function v673HealthMenu() { return window.v673HealthMenu.apply(this, arguments);
      игрок обязан видеть одно и то же: текст, три кнопки и выход. */
   v674VeelaScreen = function (hus) {
     v674Head('✨ Ты становишься вейлой');
-    v674Push('💄 Подойти к ' + hus + ' и посмотреть, что будет', function () { v674VeelaMeet(); });
+    if (S && S.partner) v674Push('💄 Подойти к ' + hus + ' и посмотреть, что будет', function () { v674VeelaMeet(); });
     v674Push('🔮 Посмотреть на себя в зеркало', function () {
       if (typeof say === 'function') {
         say('В зеркале — не ты. Точнее, ты, но такая, какой тебя не бывает. ' +
@@ -61306,7 +61308,7 @@ var V675_EVENTS = [
   {
     id: 'v675mirage',
     div: 'Мысль по дороге',
-    when: function () { return v675IsVeela(); },
+    when: function () { return v675IsVeela() && !(typeof isAdult === 'function' && !isAdult()); },
     lines: [
       'Ты проходишь мимо витрины и на секунду видишь себя со стороны — и не узнаёшь. Сияние вокруг тебя ложится на стекло изнутри, и отражение получается чуть ярче тебя самой. Ты стоишь и смотришь, пока прохожий за спиной не спрашивает, всё ли в порядке.',
       'Ты идёшь по улице, и за тобой увязывается мальчишка лет десяти — не пристаёт, просто идёт следом и смотрит. На перекрёстке он всё-таки решается и спрашивает шёпотом: «А вы точно настоящая?» Ты смеёшься, и он убегает, довольный, будто получил подарок.'
@@ -61315,7 +61317,13 @@ var V675_EVENTS = [
   {
     id: 'v675rumor',
     div: 'Слух, который тебя догнал',
-    when: function () { return v675RevengeMonths() >= 2; },
+    when: function () {
+      /* v6.77: слухи — про вендетту мужа. Без доноса и без замужества их
+         быть не может; раньше счётчик по умолчанию давал 2 и слухи
+         приходили даже к ребёнку в детстве. */
+      var rev = !!(S && S.flags && S.flags.v675Revenge);
+      return rev && (typeof v677HusbandStory === 'function' ? v677HusbandStory() : true);
+    },
     lines: [
       'До тебя доходят слухи: о тебе говорят в трёх домах сразу и говорят разное. Одни жалеют, другие осуждают, третьи просто пересказывают, и в каждом пересказе ты становишься чуть не той, кем была. Ты слушаешь и не поправляешь: пусть говорят.',
       'Кто-то оставил у дверей записку без подписи — три строки, написанные второпях. Ни угрозы, ни просьбы: просто сказано, что тебя видели и что об этом теперь знают все. Ты читаешь, складываешь бумагу вдвое и убираешь в карман.'
@@ -61324,7 +61332,7 @@ var V675_EVENTS = [
   {
     id: 'v675hands',
     div: 'Своя мысль',
-    when: function () { return true; },
+    when: function () { return (typeof v677HusbandStory === 'function') && v677HusbandStory(); },
     lines: [
       'Ты замечаешь, что стала иначе считать время: не по дням, а по тому, сколько осталось до его возвращения. Мысль эта приходит случайно, посреди обычного дела, и ты на минуту останавливаешься, чтобы её додумать.',
       'Ты ловишь себя на том, что заучила звук его шагов и узнаёшь их с другого конца дома. Это открытие не радует и не пугает — просто становится фактом, с которым теперь надо жить.'
@@ -61342,6 +61350,11 @@ var V675_EVENTS = [
          один день игрок получит два события и оба потеряются в логе. */
       try {
         if (r) { return r; }
+        /* v6.77: в детстве и при выключенных спонтанных событиях наши
+           мысли не встают вовсе — события про мужа и слухи приходили
+           маленькой девочке. */
+        if (typeof SPONT_DISABLED !== 'undefined' && SPONT_DISABLED) { return r; }
+        if (typeof isAdult === 'function' && !isAdult()) { return r; }
         var seed = v675Seed() + (S && S.age ? S.age : 0);
         /* #1800: мысль - не помеха, ей хватит одного раза за день. Иначе
            кнопка \u00abВернуться к своим делам\u00bb упирается в ту же мысль,
@@ -62869,6 +62882,14 @@ var v676Sweep = v676Sweep;
    СЛУЖЕБНОЕ
    --------------------------------------------------------------------------- */
 function v677X() { if (!S.flags) S.flags = {}; if (!S.flags.v677) S.flags.v677 = {}; return S.flags.v677; }
+/* Живёт ли она сейчас с мужем. На этом держатся бытовые события про мужа:
+   в детстве и до замужества их быть не должно. */
+function v677HusbandStory() {
+  try {
+    return !!(S && S.flags && S.flags.husbandLife && S.married && S.partner);
+  } catch (e) { return false; }
+}
+
 function v677Hash(s) {
   var h = 0;
   s = String(s || '');
@@ -62888,10 +62909,85 @@ function v677KgPick() {
   var country = (S && S.country) ? S.country : '';
   return V677_KG[v677Hash(city + '|' + country) % V677_KG.length];
 }
-function v677KgName() { return 'Детский сад «' + v677KgPick() + '»'; }
+function v677KgPickIn(country, city) {
+  country = (country !== undefined && country !== null) ? country : ((S && S.country) ? S.country : '');
+  city = (city !== undefined && city !== null) ? city : ((S && S.city) ? S.city : '');
+  return V677_KG[v677Hash(city + '|' + country) % V677_KG.length];
+}
+function v677KgNameIn(country, city) { return 'Детский сад «' + v677KgPickIn(country, city) + '»'; }
+function v677KgName() { return v677KgNameIn(); }
 function v677KgLower() { return 'детский сад «' + v677KgPick() + '»'; }
 function v677KgIn() { return 'в детском саду «' + v677KgPick() + '»'; }
 function v677KgGen() { return 'детского сада «' + v677KgPick() + '»'; }
+
+/* ---------------------------------------------------------------------------
+   ЧАСТЬ 1б. ШКОЛА, КИНОТЕАТР, СПОРТЗАЛ, БАНК, ТОРГОВЫЙ ЦЕНТР.
+   Они тоже назывались одинаково во всех городах. Имя теперь зависит от
+   города и страны — как у детского сада. Функции с суффиксом In принимают
+   страну и город явно: список локаций строится и для города, куда героиня
+   только собирается переехать, и брать там текущий S.city нельзя.
+   --------------------------------------------------------------------------- */
+var V677_CINEMA = ['Звёздный', 'Космос', 'Победа', 'Октябрь', 'Рубин', 'Юность', 'Мир', 'Салют'];
+var V677_GYM = ['Сила', 'Атлет', 'Титан', 'Энергия', 'Олимп', 'Динамо', 'Форсаж'];
+var V677_BANK = ['Восточный', 'Волга', 'Каспий', 'Городской', 'Надёжный', 'Первый'];
+var V677_MALL = ['Восток', 'Галерея', 'Панорама', 'Меридиан', 'Центральный', 'Плаза'];
+
+function v677PlacePick(list, salt, country, city) {
+  country = (country !== undefined && country !== null) ? country : ((S && S.country) ? S.country : '');
+  city = (city !== undefined && city !== null) ? city : ((S && S.city) ? S.city : '');
+  return list[v677Hash(country + '|' + city + '|' + salt) % list.length];
+}
+function v677SchoolNameIn(country, city) {
+  country = (country !== undefined && country !== null) ? country : ((S && S.country) ? S.country : '');
+  city = (city !== undefined && city !== null) ? city : ((S && S.city) ? S.city : '');
+  return 'Школа №' + (1 + v677Hash(country + '|' + city + '|школа') % 48);
+}
+function v677SchoolName() { return v677SchoolNameIn(); }
+function v677CinemaNameIn(country, city) { return 'Кинотеатр «' + v677PlacePick(V677_CINEMA, 'кино', country, city) + '»'; }
+function v677GymNameIn(country, city) { return 'Спортзал «' + v677PlacePick(V677_GYM, 'зал', country, city) + '»'; }
+function v677BankNameIn(country, city) { return 'Банк «' + v677PlacePick(V677_BANK, 'банк', country, city) + '»'; }
+function v677MallNameIn(country, city) { return 'Торговый центр «' + v677PlacePick(V677_MALL, 'тц', country, city) + '»'; }
+function v677CinemaName() { return v677CinemaNameIn(); }
+function v677GymName() { return v677GymNameIn(); }
+function v677BankName() { return v677BankNameIn(); }
+function v677MallName() { return v677MallNameIn(); }
+
+/* ---------------------------------------------------------------------------
+   ЧАСТЬ 1в. УЧЕБНЫЕ ЗАВЕДЕНИЯ ГОРОДА.
+   В каждом городе лежал один и тот же список: 52 школы, 54 колледжа и столько
+   же вузов — с одинаковыми названиями. Теперь город берёт свой кусок списка
+   со сдвигом, а номера школ сдвигаются: в одном городе «Школа №7», в другом
+   на том же месте «Школа №23». Список один и тот же для сцены поступления и
+   для локаций на улице — иначе героиня поступала бы в вуз, которого в городе
+   нет.
+   --------------------------------------------------------------------------- */
+function v677EduName(name, country, city, salt) {
+  country = (country !== undefined && country !== null) ? country : ((S && S.country) ? S.country : '');
+  city = (city !== undefined && city !== null) ? city : ((S && S.city) ? S.city : '');
+  var off = v677Hash(country + '|' + city + '|' + salt) % 37;
+  var m = /^(Школа|Гимназия|Лицей)\s+№(\d+)$/.exec(name);
+  if (m) return m[1] + ' №' + ((parseInt(m[2], 10) - 1 + off) % 37 + 1);
+  return name;
+}
+function v677EduList(type, country, city) {
+  var src = (typeof EDU_LISTS !== 'undefined' && EDU_LISTS[type]) ? EDU_LISTS[type] : [];
+  country = (country !== undefined && country !== null) ? country : ((S && S.country) ? S.country : '');
+  city = (city !== undefined && city !== null) ? city : ((S && S.city) ? S.city : '');
+  if (!src.length) return [];
+  var h = v677Hash(country + '|' + city + '|' + type);
+  /* Длина списка тоже зависит от города: иначе два города с одинаковым
+     остатком хеша получили бы буквально один и тот же набор заведений. */
+  var take = Math.min(src.length, (type === 'school' ? 24 : 18) + (h % 5));
+  /* Второй хеш страхует от совпадения остатков: Москва и Алматы уже
+     получали один и тот же список вузов. */
+  var start = (h + v677Hash(city + '|' + type + '|' + country)) % src.length;
+  var out = [];
+  for (var i = 0; i < take; i++) {
+    var raw = src[(start + i) % src.length];
+    out.push(v677EduName(raw, country, city, type));
+  }
+  return out;
+}
 
 /* ---------------------------------------------------------------------------
    ЧАСТЬ 2. ПОБЕГ БЕЗ ЗАПИСКИ.
