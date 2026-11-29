@@ -6672,7 +6672,7 @@ function toggleSafe() {
 }
 
 /* ---------- ЭКРАН СОЗДАНИЯ ---------- */
-const GAME_VERSION = '7.18';
+const GAME_VERSION = '7.19';
 /* CREATE — глобал (var, а не const/let), чтобы инлайн-handler'ы в index.html
    (oninput="CREATE.name=this.value" и т.п.) могли его видеть. */
 var CREATE = { surname: '', name: '', patronymic: '', gender: 'female', religion: 'Ислам', nationality: 'татарка', appearance: {}, country: 'Россия', republic: '', city: 'Казань', conditions: [], family: 'both', sibling: 'none' };
@@ -64298,6 +64298,677 @@ goStreet = function () {
   } catch (e) {}
   return r;
 };
+
+</script>
+<script>
+/* ============================================================================
+   v6.82 — ЛЮБОВЬ: СВИДАНИЯ, СВАДЬБА, ВЕХИ РЕБЁНКА (msg 2321).
+
+   В игре были только короткие разговоры с партнёром («как дела», «тёплые
+   слова») и свадьба, которая случалась сама. Настоящих свиданий не было
+   вовсе, предложение руки и сердца делала не ты, а жизнь ребёнка
+   показывалась одной строкой в меню.
+
+   Что появилось.
+   1. Раздел «❤️ Личная жизнь» дома. Если пары нет — знакомство с жителем
+      города, где всё зависит от обаяния. Если пара есть — свидания,
+      предложение и история ваших отношений.
+   2. Четыре свидания: кафе, парк, кино, набережная. У каждого — своя
+      сцена и два-три выбора; от выбора зависит доверие, настроение и то,
+      насколько быстро растут отношения — от знакомых до любви.
+   3. Свадьба по любви. Ты сама делаешь предложение, сама выбираешь
+      свадьбу — скромную, с гостями или большую, — и видишь церемонию.
+      После неё появляется муж и прежняя семейная жизнь.
+   4. Вехи ребёнка. «📖 Вехи роста» в меню каждого ребёнка: первая улыбка,
+      первый зуб, первые шаги, первое слово, первый рисунок, первый друг,
+      первый день в школе, первая книга, увлечение, подростковый характер,
+      первая любовь, взрослый шаг. Каждая веха — сцена с выбором, как её
+      встретить, и записью в памяти ребёнка.
+   ============================================================================ */
+
+/* ---------------------------------------------------------------------------
+   СЛУЖЕБНОЕ
+   --------------------------------------------------------------------------- */
+function v682G(k, fem, masc) { return (k && k.gender === 'female') ? fem : masc; }
+function v682NameAcc(name) {
+  try { return (typeof kidNameCase === 'function') ? kidNameCase(name, 'acc') : name; } catch (e) { return name; }
+}
+function v682NameDat(name) {
+  try { return (typeof kidNameCase === 'function') ? kidNameCase(name, 'dat') : name; } catch (e) { return name; }
+}
+function v682KidAcc(k) { return k ? v682NameAcc(k.name) : ''; }
+function v682KidDat(k) { return k ? v682NameDat(k.name) : ''; }
+function v682SpouseWord(p) { return (p && p.gender === 'female') ? 'жена' : 'муж'; }
+
+function v682Pay(sum) {
+  if (!S || !S.stats) return false;
+  if ((S.stats.money || 0) < sum) {
+    say('Не хватает денег: нужно ' + money(sum) + ', а у тебя ' + money(S.stats.money || 0) + '.');
+    return false;
+  }
+  S.stats.money -= sum;
+  return true;
+}
+
+function v682StageLabel(p) {
+  var names = { 'знакомые': 'знакомые', 'друзья': 'друзья', 'симпатия': 'симпатия', 'романтика': 'романтика', 'любовь': 'любовь' };
+  return names[p.stage] || p.stage || 'знакомые';
+}
+
+/* ---------------------------------------------------------------------------
+   ЗНАКОМСТВО ДЛЯ ОТНОШЕНИЙ
+   --------------------------------------------------------------------------- */
+var V682_JOBS_F = ['медсестра', 'учительница', 'продавщица', 'бухгалтер', 'парикмахер', 'повар', 'воспитательница', 'библиотекарь', 'дизайнер', 'врач'];
+var V682_JOBS_M = ['водитель', 'строитель', 'повар', 'инженер', 'механик', 'врач', 'учитель', 'программист', 'продавец', 'электрик'];
+
+function v682JobFor(p) {
+  var list = (p.gender === 'female') ? V682_JOBS_F : V682_JOBS_M;
+  return list[v677Hash(String(p.id || p.name || '') + '|job') % list.length];
+}
+
+/* Житель города, с которым можно построить отношения: взрослый и
+   противоположного пола. */
+function v682FindLove() {
+  var want = (S.char.gender === 'male') ? 'female' : 'male';
+  var lo = Math.max(18, S.age - 8);
+  var hi = Math.min(45, S.age + 12);
+  if (hi < lo) hi = lo;
+  var total = v679PopSize();
+  for (var t = 0; t < 150; t++) {
+    var p = v679PersonAt(Math.floor(Math.random() * total));
+    if (p.gender === want && p.age >= lo && p.age <= hi) return p;
+  }
+  for (var i = 0; i < Math.min(total, 20000); i++) {
+    var q = v679PersonAt(i);
+    if (q.gender === want && q.age >= lo && q.age <= hi) return q;
+  }
+  return null;
+}
+
+function v682PartnerFromPerson(p) {
+  var job = v682JobFor(p);
+  var part = {
+    name: p.name,
+    surname: p.surname,
+    gender: p.gender,
+    age: p.age,
+    nationality: p.nationality,
+    city: S.city,
+    job: job,
+    stage: 'знакомые',
+    mood: 68,
+    trust: 35,
+    memory: [],
+    lastTalkedYear: null,
+    dates: 0,
+    from: 'love',
+  };
+  partnerInit(part);
+  partnerRemember(part, 'meet', 'Познакомились в городе ' + (S.city || '—') + ' в ' + S.date.year + ' году');
+  /* заранее заполненное для будущей семейной жизни: возраст и работа */
+  part.v611 = { age: p.age, job: job };
+  S.partner = part;
+  return part;
+}
+
+function v682MeetLove() {
+  if (!isAdult()) { say('Отношения — дело взрослое. Пока тебе не исполнилось восемнадцать, у тебя есть друзья и учёба.'); return; }
+  var p = v682FindLove();
+  if (!p) { say('Сегодня никого подходящего не встретилось. Загляни в другой раз.'); return; }
+  var place = V679_PLACES[v679R(p.i, 'place') % V679_PLACES.length];
+  var female = p.gender === 'female';
+  var natShow = v679NationShow(p.nationality, p.gender);
+  var natLine = '';
+  if (p.nationality && S.char && S.char.nationality && p.nationality !== S.char.nationality) natLine = ' — ' + natShow;
+  clearActions();
+  divider('💘 Знакомство');
+  say('Ты ' + place + ' и замечаешь ' + (female ? 'девушку' : 'парня') + '. ' + p.name + (p.surname ? ' ' + p.surname : '') + ', ' + p.age + ' ' + yearWord(p.age) + natLine + '. ' + Cap(v679PersDesc(p)) + '. Он' + (female ? 'а' : '') + ' не спешит уходить — будто ждёт, что ты заговоришь ' + (S.char.gender === 'male' ? 'первым' : 'первой') + '.');
+  addAction('😊 Подойти и заговорить', function () {
+    var chance = 40 + Math.round(((S.stats.charisma || 0)) / 2.5);
+    if (rnd(100) < chance) {
+      var part = v682PartnerFromPerson(p);
+      S.stats.charisma = clamp(S.stats.charisma + 2, 0, 100);
+      S.stats.mood = clamp(S.stats.mood + 6, 0, 100);
+      commit();
+      try { SFX.play('talk'); } catch (e) {}
+      say('Ты подходишь и представляешься. ' + part.name + ' отвечает и не отводит взгляда — разговор идёт легко, будто вы давно знакомы. Вы обмениваетесь номерами, и ты уходишь с тёплым чувством, что это только начало.');
+      clearActions();
+      divider('💘 ' + part.name);
+      addAction('💐 Пригласить на свидание', function () { v682DateMenu(); });
+      addAction('🔙 Домой', function () { refreshAll(); });
+    } else {
+      S.stats.mood = clamp(S.stats.mood - 3, 0, 100);
+      commit();
+      say('Ты подходишь и заговариваешь, но ' + p.name + ' отвечает коротко и вежливо: «Извини, я спешу». Разговор не клеится. Бывает — не каждый день встречается свой человек.');
+      clearActions();
+      addAction('🔙 Домой', function () { refreshAll(); });
+    }
+  });
+  addAction('🚶 Пройти мимо', function () {
+    say('Ты проходишь мимо. Может, ещё встретитесь.');
+    refreshAll();
+  });
+  addAction('🔙 Назад', v682LoveHub);
+}
+
+/* ---------------------------------------------------------------------------
+   ЛИЧНАЯ ЖИЗНЬ
+   --------------------------------------------------------------------------- */
+function v682LoveHub() {
+  if (!S || S.dead) return;
+  if (!isAdult()) { say('Личная жизнь — для взрослых. Пока что у тебя есть друзья и учёба.'); return; }
+  var p = S.partner ? partnerInit(S.partner) : null;
+  clearActions();
+  divider('❤️ Личная жизнь');
+  if (!p) {
+    say('У тебя пока никого нет рядом. Можно просто знакомиться — или искать человека, с которым захочется быть всерьёз.');
+    addAction('💘 Познакомиться с кем-то для отношений', v682MeetLove);
+    addAction('🔎 Просто новые знакомые', v679MeetSomeone);
+    addAction('🔙 Домой', function () { refreshAll(); });
+    return;
+  }
+  if (S.married) {
+    say('Рядом с тобой — ' + p.name + ', твой ' + v682SpouseWord(p) + '. Вы в браке уже ' + Math.max(1, S.date.year - ((S.flags && S.flags.v682Wedding && S.flags.v682Wedding.year) || S.date.year)) + ' ' + yearWord(Math.max(1, S.date.year - ((S.flags && S.flags.v682Wedding && S.flags.v682Wedding.year) || S.date.year))) + '. Дома тебя ждёт семейная жизнь: быт, забота друг о друге и дети.');
+    addAction('❤️ Время с партнёром', romanceHome);
+    addAction('📖 Наша история', function () { v682LoveStory(p); });
+    addAction('🔙 Домой', function () { refreshAll(); });
+    return;
+  }
+  var dates = p.dates || 0;
+  say('Рядом с тобой — ' + p.name + (p.surname ? ' ' + p.surname : '') + ', ' + p.age + ' ' + yearWord(p.age) + ', работает ' + (p.job || 'в городе') + '. Вы: ' + v682StageLabel(p) + '. Доверие: ' + Math.round(p.trust) + ' из 100. Свиданий: ' + dates + '.');
+  addAction('💐 Пригласить на свидание', v682DateMenu);
+  addAction('🤍 Поговорить с ' + p.name, talkPartner);
+  if (stageGte(p.stage, 'любовь')) addAction('💍 Сделать предложение', v682ProposeMenu);
+  addAction('📖 Наша история', function () { v682LoveStory(p); });
+  addAction('🔙 Домой', function () { refreshAll(); });
+}
+
+function v682LoveStory(p) {
+  clearActions();
+  divider('📖 Наша история');
+  var lines = [];
+  lines.push('Вы с ' + p.name + ' вместе уже ' + Math.max(1, S.date.year - (p.meetingYear || S.date.year)) + ' ' + yearWord(Math.max(1, S.date.year - (p.meetingYear || S.date.year))) + '.');
+  lines.push('Отношения: ' + v682StageLabel(p) + '. Свиданий: ' + (p.dates || 0) + '.');
+  var mem = (p.memory || []).slice(-8);
+  if (mem.length) {
+    lines.push('Что помнится:');
+    mem.forEach(function (m) { lines.push('• ' + m.text + (m.year ? ' (' + m.year + ')' : '')); });
+  } else {
+    lines.push('Общих воспоминаний пока немного — самое интересное впереди.');
+  }
+  say(lines.join('\n'));
+  addAction('🔙 Назад', v682LoveHub);
+}
+
+/* ---------------------------------------------------------------------------
+   СВИДАНИЯ
+   --------------------------------------------------------------------------- */
+function v682DateMenu() {
+  var p = S.partner;
+  if (!p) { v682LoveHub(); return; }
+  partnerInit(p);
+  if (S.married) { say('Вы с ' + p.name + ' уже женаты — свидания никуда не денутся, но теперь это просто вечера вдвоём.'); v682LoveHub(); return; }
+  clearActions();
+  divider('💐 Свидание с ' + p.name);
+  say('Ты решаешь провести вечер вместе. Куда позовёшь ' + p.name + '?');
+  addAction('☕ Кафе (2 000 ₽)', function () { if (v682Pay(2000)) v682DateCafe(p); });
+  addAction('🌳 Парк (бесплатно)', function () { v682DatePark(p); });
+  addAction('🎬 Кино (3 000 ₽)', function () { if (v682Pay(3000)) v682DateCinema(p); });
+  addAction('🌊 Набережная (бесплатно)', function () { v682DateWater(p); });
+  addAction('🔙 Назад', v682LoveHub);
+}
+
+function v682DateDone(p, text, gain) {
+  gain = gain || {};
+  p.mood = clamp(p.mood + (gain.mood || 6), 0, 100);
+  p.trust = clamp(p.trust + (gain.trust || 4), 0, 100);
+  var cur = STAGE_ORDER.indexOf(p.stage);
+  var chance = 32 + Math.round(p.trust / 5) + (gain.bonus || 0);
+  if (chance > 80) chance = 80;
+  var up = cur < STAGE_ORDER.length - 1 && rnd(100) < chance;
+  if (up) p.stage = STAGE_ORDER[cur + 1];
+  p.dates = (p.dates || 0) + 1;
+  partnerRemember(p, 'date', gain.mem || 'сходили на свидание');
+  S.stats.mood = clamp(S.stats.mood + 4, 0, 100);
+  S.stats.energy = clamp(S.stats.energy - 4, 0, 100);
+  commit();
+  try { SFX.play('heart'); } catch (e) {}
+  say(text + (up ? '\nВы стали ещё ближе — теперь ' + stageName(p.stage) + '!' : ''));
+  clearActions();
+  divider('💐 ' + p.name);
+  addAction('💐 Ещё свидание', v682DateMenu);
+  addAction('🤍 Поговорить', talkPartner);
+  addAction('🔙 Домой', function () { refreshAll(); });
+}
+
+/* Кафе */
+function v682DateCafe(p) {
+  clearActions();
+  divider('☕ Кафе');
+  say('Маленькое кафе на углу: пахнет кофе и выпечкой, играет тихая музыка. Вы садитесь у окна, и ' + p.name + ' долго вертит чашку в руках, будто решается что-то сказать.');
+  addAction('🍰 Заказать десерт и болтать о мелочах', function () {
+    v682DateDone(p, 'Вы берёте по куску торта и говорите обо всём подряд: о погоде, о соседях, о том, как прошла неделя. Смешно — но именно из таких мелочей и складывается близость. ' + p.name + ' смеётся так, что на вас оглядываются.', { mood: 8, trust: 5, mem: 'сидели в кафе и смеялись' });
+  });
+  addAction('💬 Спросить о самом важном', function () {
+    v682DateDone(p, 'Ты спрашиваешь, о чём ' + p.name + ' мечтает по-настоящему. Он' + (p.gender === 'female' ? 'а' : '') + ' замолкает, потом отвечает честно — и ты видишь человека с другой стороны. Разговор получается глубоким, не таким, как обычно.', { mood: 4, trust: 11, bonus: 6, mem: 'говорили о самом важном' });
+  });
+  addAction('😄 Рассказать смешную историю', function () {
+    v682DateDone(p, 'Ты рассказываешь историю из своей жизни — ту самую, которую обычно бережёшь для близких. ' + p.name + ' хохочет до слёз и просит рассказать ещё. Ты чувствуешь, что произвела впечатление.', { mood: 9, trust: 4, bonus: 3, mem: 'рассмешила его до слёз' });
+  });
+  addAction('🔙 Назад', v682DateMenu);
+}
+
+/* Парк */
+function v682DatePark(p) {
+  clearActions();
+  divider('🌳 Парк');
+  say('В парке тихо и зелено. Дорожка уходит вдоль пруда, на скамейках сидят старики, где-то играет чужой приёмник. ' + p.name + ' идёт рядом и молчит — но молчание не тяготит.');
+  addAction('🚶 Гулять и молчать вместе', function () {
+    v682DateDone(p, 'Вы идёте рядом, не торопясь, и просто молчите. Неловкости нет: оказывается, с человеком можно молчать и чувствовать себя спокойно. ' + p.name + ' украдкой поглядывает на тебя и улыбается.', { mood: 6, trust: 8, mem: 'гуляли по парку и молчали' });
+  });
+  addAction('🦆 Покормить уток у пруда', function () {
+    v682DateDone(p, 'Вы покупаете у бабушки пакет крошек и бросаете уткам. Птицы слетаются со всего пруда, ' + p.name + ' смеётся и отгоняет самую наглую. Совсем простое занятие, а на душе легко.', { mood: 9, trust: 4, mem: 'кормили уток в парке' });
+  });
+  addAction('🎠 Покататься на карусели', function () {
+    S.stats.energy = clamp(S.stats.energy - 5, 0, 100);
+    v682DateDone(p, 'Вы находите старую карусель и садитесь на соседние лошадки, как дети. ' + p.name + ' кричит что-то весёлое, ветер сбивает слова, и вы оба выходите счастливые и немного кружится голова.', { mood: 11, trust: 3, bonus: 4, mem: 'катались на карусели' });
+  });
+  addAction('🔙 Назад', v682DateMenu);
+}
+
+/* Кино */
+function v682DateCinema(p) {
+  clearActions();
+  divider('🎬 Кино');
+  say('В кинотеатре полутьма, пахнет попкорном. На экране идёт новый фильм, а ' + p.name + ' ставит два стакана на подлокотник между вами.');
+  addAction('🎬 Выбрать комедию', function () {
+    v682DateDone(p, 'Вы берёте билеты на комедию и смеётесь весь сеанс, толкая друг друга локтями. ' + p.name + ' в конце говорит: «Я давно так не смеял' + (p.gender === 'female' ? 'ась' : 'ся') + '».', { mood: 9, trust: 5, mem: 'смеялись вместе в кино' });
+  });
+  addAction('🍿 Взять один попкорн на двоих', function () {
+    v682DateDone(p, 'Вы берёте один большой попкорн на двоих. Руки встречаются в ведёрке, и никто не отодвигается. Мелочь, а сердце стучит быстрее.', { mood: 8, trust: 7, bonus: 5, mem: 'ели попкорн из одного ведёрка' });
+  });
+  addAction('💬 Обсудить фильм по дороге домой', function () {
+    v682DateDone(p, 'После сеанса вы идёте пешком и обсуждаете фильм. ' + p.name + ' неожиданно замечает то, чего ты не увидела, — и вы спорите до самого дома, весело и по-настоящему.', { mood: 6, trust: 8, mem: 'долго обсуждали фильм' });
+  });
+  addAction('🔙 Назад', v682DateMenu);
+}
+
+/* Набережная */
+function v682DateWater(p) {
+  clearActions();
+  divider('🌊 Набережная');
+  say('Вы приходите на набережную к вечеру. Вода отражает огни, ветер пахнет рекой, вдалеке сигналит теплоход. ' + p.name + ' останавливается у перил и смотрит на воду.');
+  addAction('🌅 Встретить закат вместе', function () {
+    v682DateDone(p, 'Вы стоите рядом и смотрите, как солнце уходит за воду. Небо розовеет, потом темнеет. ' + p.name + ' тихо берёт тебя за руку — и вы так и стоите, пока не зажигаются фонари.', { mood: 10, trust: 8, bonus: 6, mem: 'встретили закат на набережной' });
+  });
+  addAction('🚲 Взять напрокат велосипеды', function () {
+    S.stats.energy = clamp(S.stats.energy - 8, 0, 100);
+    v682DateDone(p, 'Вы берёте напрокат два велосипеда и гоняете вдоль воды, обгоняя друг друга. ' + p.name + ' уезжает вперёд и оборачивается с широкой улыбкой. Усталые и счастливые, вы возвращаетесь к пристани.', { mood: 9, trust: 5, bonus: 3, mem: 'катались на велосипедах вдоль воды' });
+  });
+  addAction('💬 Поговорить о будущем', function () {
+    v682DateDone(p, 'Ты спрашиваешь, каким ' + p.name + ' видит своё будущее. Он' + (p.gender === 'female' ? 'а' : '') + ' отвечает не сразу, но честно: про работу, про дом, про семью. Слушая, ты понимаешь, что тебе хочется быть в этом будущем рядом.', { mood: 5, trust: 12, bonus: 8, mem: 'говорили о будущем на набережной' });
+  });
+  addAction('🔙 Назад', v682DateMenu);
+}
+
+/* ---------------------------------------------------------------------------
+   СВАДЬБА
+   --------------------------------------------------------------------------- */
+function v682ProposeMenu() {
+  var p = S.partner;
+  if (!p) { v682LoveHub(); return; }
+  partnerInit(p);
+  if (S.married) { say('Ты уже замужем за ' + p.name + '.'); v682LoveHub(); return; }
+  if (!isAdult()) { say('Предложение делают, когда уже взрослый. Подожди до восемнадцати.'); return; }
+  if (!stageGte(p.stage, 'любовь')) { say('Предложение делают, когда в сердце уже любовь. Сейчас у вас ' + v682StageLabel(p) + ' — сначала нужно узнать друг друга ближе.'); return; }
+  clearActions();
+  divider('💍 Предложение');
+  say('Весь вечер ты носишь в кармане маленькую коробочку и наконец решаешься. ' + p.name + ' что-то рассказывает, а ты смотришь ' + (p.gender === 'female' ? 'на неё' : 'на него') + ' и понимаешь: сейчас или никогда.');
+  addAction('💍 Сделать предложение', v682Propose);
+  addAction('🔙 Пока рано', v682LoveHub);
+}
+
+function v682Propose() {
+  var p = partnerInit(S.partner);
+  var chance = 50 + Math.round(p.trust / 3) + (p.dates || 0) * 2;
+  if (chance > 95) chance = 95;
+  if (rnd(100) >= chance) {
+    clearActions();
+    divider('💍 Предложение');
+    say('Ты достаёшь коробочку и спрашиваешь. ' + p.name + ' замирает, потом качает головой: «Я не готов' + (p.gender === 'female' ? 'а' : '') + ' так сразу. Дай нам ещё немного времени». Он' + (p.gender === 'female' ? 'а' : '') + ' берёт тебя за руку и добавляет: «Но я никуда не ухожу».');
+    p.mood = clamp(p.mood - 4, 0, 100);
+    p.trust = clamp(p.trust + 3, 0, 100);
+    partnerRemember(p, 'proposal_no', (p.gender === 'female' ? 'отказала' : 'отказал') + ' на предложении — рано');
+    commit();
+    addAction('🔙 Домой', function () { refreshAll(); });
+    return;
+  }
+  p.mood = clamp(p.mood + 12, 0, 100);
+  p.trust = clamp(p.trust + 10, 0, 100);
+  partnerRemember(p, 'proposal_yes', (p.gender === 'female' ? 'сказала «да»' : 'сказал «да»') + ' на предложение');
+  commit();
+  try { SFX.play('heart'); } catch (e) {}
+  clearActions();
+  divider('💍 Ответ «да»');
+  say('Ты достаёшь коробочку и спрашиваешь. ' + p.name + ' смотрит на кольцо, потом на тебя — и улыбается так, что всё становится ясно раньше слов. «Да. Конечно да». Он' + (p.gender === 'female' ? 'а' : '') + ' обнимает тебя прямо посреди улицы, и прохожие улыбаются.');
+  addAction('💒 Выбрать свадьбу', v682WeddingPlan);
+  addAction('🔙 Домой', function () { refreshAll(); });
+}
+
+function v682WeddingPlan() {
+  var p = S.partner;
+  clearActions();
+  divider('💒 Свадьба');
+  say('Вы обсуждаете свадьбу. ' + p.name + ' говорит: «Давай решим главное — какая она будет». Варианты разные, и каждый по-своему хорош.');
+  addAction('🏠 Скромная, только для двоих (50 000 ₽)', function () { if (v682Pay(50000)) v682WeddingCeremony('скромная', 'В загсе только вы двое и свидетель. Просто, тихо и очень ваши слова друг другу.', 12, 1); });
+  addAction('🎉 С родными и друзьями (200 000 ₽)', function () { if (v682Pay(200000)) v682WeddingCeremony('с гостями', 'Столы, родня, музыка и слёзы радости. Гостей человек сорок, и все желают вам счастья.', 18, 2); });
+  addAction('💎 Большая свадьба (500 000 ₽)', function () { if (v682Pay(500000)) v682WeddingCeremony('большая', 'Ресторан, белое платье, сотня гостей и танцы до утра. День, который запомнится на всю жизнь.', 25, 3); });
+  addAction('🔙 Позже', v682LoveHub);
+}
+
+function v682WeddingCeremony(kind, sceneText, moodGain, charismaGain) {
+  var p = partnerInit(S.partner);
+  S.married = true;
+  p.spouse = true;
+  p.stage = 'любовь';
+  p.trust = 100;
+  p.mood = clamp(p.mood + 15, 0, 100);
+  S.stats.mood = clamp(S.stats.mood + moodGain, 0, 100);
+  S.stats.charisma = clamp((S.stats.charisma || 0) + charismaGain, 0, 100);
+  S.stats.energy = clamp(S.stats.energy - 10, 0, 100);
+  if (!S.flags) S.flags = {};
+  S.flags.v682Wedding = { year: S.date.year, kind: kind };
+  partnerRemember(p, 'wedding', 'Свадьба в ' + S.date.year + ' году (' + kind + ')');
+  try { addHistory((S.char.gender === 'male' ? 'Женился на ' : 'Вышла замуж за ') + p.name + ' (' + S.date.year + ')'); } catch (e) {}
+  commit();
+  try { SFX.play('heart'); } catch (e) {}
+  clearActions();
+  divider('💍 Свадьба');
+  say(sceneText + ' Вы обмениваетесь кольцами, и работник загса объявляет вас мужем и женой. ' + p.name + ' целует тебя, ' + (kind === 'скромная' ? 'свидетели улыбаются' : 'гости хлопают') + ', а ты понимаешь, что это начало новой жизни.\nТеперь дома появится кнопка «💍 Начать семейную жизнь с мужем» — и начнётся быт: дом, забота друг о друге и дети.');
+  addAction('✈️ Медовый месяц (30 000 ₽)', function () {
+    if (!v682Pay(30000)) return;
+    S.stats.mood = clamp(S.stats.mood + 15, 0, 100);
+    partnerRemember(p, 'honeymoon', 'медовый месяц у моря в ' + S.date.year + ' году');
+    commit();
+    say('Вы уезжаете вдвоём к морю. Дни без спешки: пляж, тихие ужины, долгие разговоры ни о чём. ' + p.name + ' каждый вечер говорит, что это лучшее время в его' + (p.gender === 'female' ? 'й' : 'й') + ' жизни — и ты согласна.');
+    clearActions();
+    addAction('🔙 Домой', function () { refreshAll(); });
+  });
+  addAction('🏡 Домой', function () { refreshAll(); });
+}
+
+/* ---------------------------------------------------------------------------
+   ВЕХИ РЕБЁНКА
+   --------------------------------------------------------------------------- */
+var V682_MILES = [
+  {
+    key: 'smile', min: 0, max: 1, title: 'Первая улыбка',
+    intro: function (k) {
+      return 'Ты держишь ' + v682KidAcc(k) + ' на руках после кормления. ' + Cap(k.name) + ' смотрит на тебя мутными глазками — и вдруг улыбается. По-настоящему, не во сне. Ты замираешь, боясь спугнуть.';
+    },
+    choices: [
+      { label: '🤍 Улыбнуться в ответ и запомнить', mood: 6, text: function (k) { return 'Ты улыбаешься ' + v682KidDat(k) + ' и говоришь что-то ласковое. Малыш отвечает новым движением губ — и этот миг остаётся с тобой навсегда.'; } },
+      { label: '📣 Позвать всех посмотреть', mood: 5, text: function (k) { return 'Ты зовёшь домашних: «Скорее сюда!» Все сбегаются, и ' + k.name + ' повторяет улыбку для целой аудитории. Первый маленький спектакль.'; } },
+    ],
+  },
+  {
+    key: 'tooth', min: 0, max: 2, title: 'Первый зуб',
+    intro: function (k) {
+      return Cap(k.name) + ' капризничает и тянет всё в рот. Ты заглядываешь и видишь: на десне прорезался белый бугорок. Первый зуб.';
+    },
+    choices: [
+      { label: '🧸 Дать прорезыватель', mood: 5, text: function (k) { return 'Ты даёшь ' + v682KidDat(k) + ' охлаждённый прорезыватель. Малыш успокаивается и грызёт его с серьёзным видом. Ночь проходит спокойнее.'; } },
+      { label: '🤍 Взять на руки и укачивать', mood: 7, text: function (k) { return 'Ты берёшь ' + v682KidAcc(k) + ' на руки и ходишь по комнате, пока ' + v682G(k, 'она', 'он') + ' не засыпает. Боль отступает, малыш сопит у тебя на плече.'; } },
+    ],
+  },
+  {
+    key: 'steps', min: 1, max: 2, title: 'Первые шаги',
+    intro: function (k) {
+      return Cap(k.name) + ' стоит у дивана, отпускает опору — и делает первый шаг. Потом второй. Коленки дрожат, руки расставлены, но ' + k.name + ' идёт к тебе.';
+    },
+    choices: [
+      { label: '🤲 Подхватить на руки', mood: 6, text: function (k) { return 'Ты бросаешься вперёд и подхватываешь ' + v682KidAcc(k) + ' на руки, смеясь и целуя в макушку. Первые шаги получились — и ты была рядом.'; } },
+      { label: '👏 Дать дойти самой', obedience: 3, mood: 8, text: function (k) { return 'Ты опускаешься на корточки и протягиваешь руки, но не хватаешь: «Давай, иди ко мне». ' + Cap(k.name) + ' добирается до тебя сам' + (k.gender === 'female' ? 'а' : '') + ' — и падает в объятия с победным визгом.'; } },
+    ],
+  },
+  {
+    key: 'word', min: 1, max: 2, title: 'Первое слово',
+    intro: function (k) {
+      return 'Ты возишься на кухне, а ' + k.name + ' сидит в манеже. Вдруг раздаётся отчётливое, требовательное: «Мама!» Ты застываешь с половником в руке.';
+    },
+    choices: [
+      { label: '🤍 Подбежать и расцеловать', mood: 8, text: function (k) { return 'Ты бросаешь готовку и подбегаешь. ' + Cap(k.name) + ' повторяет «мама» ещё раз, уже увереннее. Ты плачешь и смеёшься одновременно.'; } },
+      { label: '🎤 Записать на память', mood: 6, text: function (k) { return 'Ты достаёшь телефон и записываешь, как ' + k.name + ' зовёт тебя. Потом будете пересматривать это видео годами.'; } },
+    ],
+  },
+  {
+    key: 'draw', min: 3, max: 6, title: 'Первый рисунок',
+    intro: function (k) {
+      return Cap(k.name) + ' приносит лист бумаги, весь в цветных линиях и кругах. «Это мама», — гордо говорит ' + k.name + '. На рисунке ты, если очень поверить, действительно угадываешься.';
+    },
+    choices: [
+      { label: '🖼️ Повесить на холодильник', mood: 7, text: function (k) { return 'Ты вешаешь рисунок на самое видное место. ' + Cap(k.name) + ' сияет от гордости и весь вечер показывает его всем, кто заходит.'; } },
+      { label: '💬 Расспросить, что нарисовано', intelligence: 2, mood: 6, text: function (k) { return 'Ты садишься рядом и расспрашиваешь про каждую линию. Оказывается, это целая история про дом, солнце и кота. ' + Cap(k.name) + ' рассказывает с таким жаром, что ты только диву даёшься.'; } },
+    ],
+  },
+  {
+    key: 'friend', min: 3, max: 6, title: 'Первый друг',
+    intro: function (k) {
+      return Cap(k.name) + ' возвращается из сада и весь вечер говорит про какого-то Мишу. «Мы с Мишей строили башню!» — и глаза горят.';
+    },
+    choices: [
+      { label: '🍪 Позвать друга в гости', mood: 7, text: function (k) { return 'Ты печёшь печенье и приглашаешь Мишу в гости. Дети строят башню из кубиков на полу, а ты смотришь и понимаешь: у ' + k.name + ' появился свой мир, где есть другие люди.'; } },
+      { label: '🙂 Похвалить за дружбу', mood: 5, text: function (k) { return 'Ты говоришь ' + v682KidDat(k) + ', как здорово, что есть настоящий друг. Малыш важно кивает: «Он хороший». Простая детская дружба — а сколько в ней тепла.'; } },
+    ],
+  },
+  {
+    key: 'school', min: 6, max: 8, title: 'Первый день в школе',
+    intro: function (k) {
+      return 'Первое сентября. ' + Cap(k.name) + ' в новой форме и с огромным букетом, волнуется и крепко держит тебя за руку у школьных дверей.';
+    },
+    choices: [
+      { label: '🎒 Проводить до класса', mood: 7, text: function (k) { return 'Ты доводишь ' + v682KidAcc(k) + ' до класса, поправляешь воротничок и шепчешь: «У тебя всё получится». У двери ' + k.name + ' оборачивается и машет.'; } },
+      { label: '🌱 Отпустить у ворот', obedience: 3, mood: 8, text: function (k) { return 'Ты останавливаешься у ворот и говоришь: «Иди, я буду ждать после уроков». ' + Cap(k.name) + ' делает вдох и идёт сам' + (k.gender === 'female' ? 'а' : '') + '. Ты смотришь вслед и чувствуешь, как он' + (k.gender === 'female' ? 'а' : '') + ' растёт.'; } },
+    ],
+  },
+  {
+    key: 'read', min: 7, max: 9, title: 'Первая прочитанная книга',
+    intro: function (k) {
+      return Cap(k.name) + ' сидит с книжкой и вдруг читает вслух целую страницу — медленно, по слогам, но сам' + (k.gender === 'female' ? 'а' : '') + '. Ты делаешь вид, что занята, чтобы не спугнуть.';
+    },
+    choices: [
+      { label: '📚 Похвалить и подарить новую книгу', mood: 7, text: function (k) { return 'Ты хвалишь ' + v682KidAcc(k) + ' и обещаешь сводить в книжный за новой книгой. Глаза загораются — кажется, читатель вырос не на шутку.'; } },
+      { label: '🤍 Сесть рядом и слушать', mood: 6, text: function (k) { return 'Ты садишься рядом и слушаешь, как ' + k.name + ' читает. Он' + (k.gender === 'female' ? 'а' : '') + ' сбивается, ты тихо подсказываешь — и страница за страницей книжка оживает.'; } },
+    ],
+  },
+  {
+    key: 'hobby', min: 9, max: 12, title: 'Своё увлечение',
+    intro: function (k) {
+      return Cap(k.name) + ' приходит из школы возбуждённый' + (k.gender === 'female' ? 'ая' : '') + ': «Мам, я хочу ходить в кружок!» Оказывается, ' + k.name + ' всерьёз увлёкся' + (k.gender === 'female' ? 'ась' : 'ся') + ' ' + pick(['рисованием', 'футболом', 'музыкой', 'роботами', 'танцами', 'шахматами']) + '.';
+    },
+    choices: [
+      { label: '🏫 Записать в кружок', mood: 8, text: function (k) { return 'Ты находишь кружок и записываешь ' + v682KidAcc(k) + '. Теперь по вечерам есть о чём поговорить: успехи, тренер, первые маленькие победы.'; } },
+      { label: '🏠 Сначала попробовать дома', mood: 5, text: function (k) { return 'Вы решаете сначала попробовать дома. ' + Cap(k.name) + ' занимается с азартом, а ты смотришь и понимаешь: это не случайная прихоть.'; } },
+    ],
+  },
+  {
+    key: 'teen', min: 12, max: 15, title: 'Подростковый характер',
+    intro: function (k) {
+      return Cap(k.name) + ' всё чаще закрывает дверь в свою комнату и отвечает односложно. В комнате появились новые плакаты, а на столе — дневник, который тебе читать нельзя.';
+    },
+    choices: [
+      { label: '🚪 Уважать личное пространство', trust: 6, mood: 7, text: function (k) { return 'Ты не лезешь с расспросами, просто стучишь и спрашиваешь, нужно ли что-то. Постепенно ' + k.name + ' сам' + (k.gender === 'female' ? 'а' : '') + ' начинает рассказывать — по чуть-чуть, но по-настоящему.'; } },
+      { label: '💬 Поговорить по душам', mood: 6, text: function (k) { return 'Ты садишься рядом и говоришь, что всегда рядом, что бы ни случилось. ' + Cap(k.name) + ' отмахивается, но потом, уже в дверях, тихо говорит: «Спасибо».'; } },
+    ],
+  },
+  {
+    key: 'love', min: 15, max: 18, title: 'Первая любовь',
+    intro: function (k) {
+      return 'Ты замечаешь, что ' + k.name + ' стал' + (k.gender === 'female' ? 'а' : '') + ' чаще смотреть в телефон и улыбаться. На вопрос «кто он' + (k.gender === 'female' ? 'а' : '') + '?» — краснеет и говорит: «Никто».';
+    },
+    choices: [
+      { label: '🤍 Не давить, просто быть рядом', mood: 7, trust: 5, text: function (k) { return 'Ты не допытываешься, только говоришь: «Если захочешь поговорить — я здесь». Через неделю ' + k.name + ' сам' + (k.gender === 'female' ? 'а' : '') + ' приходит и всё рассказывает.'; } },
+      { label: '💬 Поговорить о бережности', mood: 5, text: function (k) { return 'Ты осторожно говоришь с ' + k.name + ' о том, что влюблённость — это прекрасно, а беречь себя и другого — важно. Слушает молча, но не спорит.'; } },
+    ],
+  },
+  {
+    key: 'adult', min: 18, max: 30, title: 'Взрослый шаг',
+    intro: function (k) {
+      return Cap(k.name) + ' окончил' + (k.gender === 'female' ? 'а' : '') + ' школу и держит в руках аттестат. Впереди — выбор: учиться дальше или идти работать. ' + Cap(k.name) + ' смотрит на тебя и спрашивает: «Как думаешь, что мне выбрать?»';
+    },
+    choices: [
+      { label: '🎓 Советовать учиться дальше', intelligence: 3, mood: 7, text: function (k) { return 'Ты говоришь: «Учись, пока есть силы и время». ' + Cap(k.name) + ' кивает и подаёт документы. Ты видишь, как он' + (k.gender === 'female' ? 'а' : '') + ' идёт по тому же пути, что когда-то ты.'; } },
+      { label: '💼 Поддержать любой выбор', mood: 8, text: function (k) { return 'Ты говоришь: «Выбирай сам' + (k.gender === 'female' ? 'а' : '') + ', я поддержу любое решение». ' + Cap(k.name) + ' обнимает тебя — и в этом объятии больше благодарности, чем в любых словах.'; } },
+    ],
+  },
+];
+
+function v682HasMile(k, key) {
+  if (!k || !Array.isArray(k.mile)) return false;
+  return k.mile.some(function (m) { return m && m.key === key; });
+}
+
+function v682MileEligible(k) {
+  if (!k) return [];
+  return V682_MILES.filter(function (m) {
+    return k.age >= m.min && k.age <= m.max && !v682HasMile(k, m.key);
+  });
+}
+
+function v682MilestoneTitle(key) {
+  var m = null;
+  V682_MILES.forEach(function (x) { if (x.key === key) m = x; });
+  return m ? m.title : key;
+}
+
+function v682ChildMilestones(k) {
+  if (!k) { openChildrenMenu(); return; }
+  var list = v682MileEligible(k);
+  if (!list.length) {
+    clearActions();
+    divider('📖 Вехи роста: ' + k.name);
+    var lines = [];
+    var done = (k.mile || []).slice(-7);
+    if (done.length) {
+      lines.push('Что ты помнишь:');
+      done.forEach(function (m) { lines.push('• ' + v682MilestoneTitle(m.key) + (m.year ? ' — ' + m.year + ' год' : '')); });
+    } else {
+      lines.push('Пока в этом возрасте новых вех нет. Дальше будет ещё много важного.');
+    }
+    say(lines.join('\n'));
+    addAction('🔙 К ребёнку', function () { renderChildMenu(k); });
+    return;
+  }
+  var m = list[0];
+  clearActions();
+  divider('📖 ' + m.title);
+  say(m.intro(k));
+  m.choices.forEach(function (c) {
+    addAction(c.label, function () {
+      if (!Array.isArray(k.mile)) k.mile = [];
+      k.mile.push({ key: m.key, year: S.date.year });
+      k.mood = clamp((k.mood == null ? 70 : k.mood) + (c.mood || 5), 0, 100);
+      if (c.obedience) k.obedience = clamp((k.obedience || 60) + c.obedience, 0, 100);
+      if (c.trust) k.trust = clamp((k.trust || 50) + c.trust, 0, 100);
+      if (c.intelligence) S.stats.intelligence = clamp((S.stats.intelligence || 50) + c.intelligence, 0, 100);
+      S.stats.mood = clamp((S.stats.mood || 50) + 4, 0, 100);
+      commit();
+      try { SFX.play('heart'); } catch (e) {}
+      clearActions();
+      divider('📖 ' + m.title);
+      say(c.text(k));
+      addAction('📖 Ещё вехи', function () { v682ChildMilestones(k); });
+      addAction('🔙 К ребёнку', function () { renderChildMenu(k); });
+    });
+  });
+  addAction('🔙 К ребёнку', function () { renderChildMenu(k); });
+}
+
+/* ---------------------------------------------------------------------------
+   ПОДКЛЮЧЕНИЕ К ИГРЕ
+   --------------------------------------------------------------------------- */
+
+/* Дом: раздел «Личная жизнь» */
+var _v682Home = (typeof addHomeActions === 'function') ? addHomeActions : null;
+addHomeActions = function () {
+  var r = _v682Home ? _v682Home.apply(this, arguments) : undefined;
+  try {
+    if (S && !S.dead && S.age >= 16) addAction('❤️ Личная жизнь', v682LoveHub);
+  } catch (e) {}
+  return r;
+};
+
+/* Меню ребёнка: вехи роста */
+var _v682ChildMenu = (typeof renderChildMenu === 'function') ? renderChildMenu : null;
+renderChildMenu = function (k) {
+  var r = _v682ChildMenu ? _v682ChildMenu.apply(this, arguments) : undefined;
+  try {
+    if (k) {
+      var left = v682MileEligible(k).length;
+      addAction(left ? '📖 Вехи роста (' + left + ')' : '📖 Вехи роста — что уже было', function () { v682ChildMilestones(k); });
+    }
+  } catch (e) {}
+  return r;
+};
+
+/* Знакомые: взрослого знакомого можно позвать на свидание и начать встречаться */
+var _v682NpcChoices = (typeof renderNpcChoices === 'function') ? renderNpcChoices : null;
+renderNpcChoices = function (n) {
+  var r = _v682NpcChoices ? _v682NpcChoices.apply(this, arguments) : undefined;
+  try {
+    if (n && isAdult() && !S.married && !S.partner && datingAllowed() && n.age >= 18 && n.gender !== S.char.gender) {
+      addAction('💘 Пригласить на свидание', function () { v682AskNpcOut(n); });
+    }
+  } catch (e) {}
+  return r;
+};
+
+function v682AskNpcOut(n) {
+  clearActions();
+  divider('💘 Приглашение');
+  say('Ты решаешься позвать ' + v682NameAcc(n.name) + ' на свидание. Сердце стучит быстрее, когда ты произносишь это вслух. Он' + (n.gender === 'female' ? 'а' : '') + ' смотрит на тебя с удивлением — и ждёт продолжения.');
+  addAction('💐 Пригласить', function () {
+    var chance = 35 + Math.round((n.trust || 30) / 2.5) + Math.round(((S.stats.charisma || 0)) / 5);
+    if (rnd(100) >= chance) {
+      n.trust = clamp((n.trust || 30) + 2, 0, 100);
+      commit();
+      say('«Может, сходим куда-нибудь?» — спрашиваешь ты. ' + n.name + ' мягко улыбается: «Ты хорош' + (n.gender === 'female' ? 'ая' : 'ий') + ', но я пока не готов' + (n.gender === 'female' ? 'а' : '') + '. Давай просто дружить». Отказ вежливый, но от этого не легче.');
+      clearActions();
+      addAction('🔙 Назад', function () { renderNpcChoices(n); });
+      return;
+    }
+    var part = {
+      name: n.name,
+      surname: n.surname || '',
+      gender: n.gender,
+      age: n.age,
+      nationality: n.nationality || '',
+      city: S.city,
+      job: v682JobFor(n),
+      stage: 'знакомые',
+      mood: 70,
+      trust: clamp((n.trust || 40) + 10, 0, 100),
+      memory: [],
+      lastTalkedYear: null,
+      dates: 0,
+      from: 'npc',
+    };
+    partnerInit(part);
+    partnerRemember(part, 'meet', (S.char.gender === 'male' ? 'Ты пригласил ' : 'Ты пригласила ') + v682NameAcc(n.name) + ' на свидание в ' + S.date.year + ' году, и ' + (n.gender === 'female' ? 'она согласилась' : 'он согласился'));
+    part.v611 = { age: n.age, job: part.job };
+    S.partner = part;
+    if (Array.isArray(S.npcs)) S.npcs = S.npcs.filter(function (x) { return x !== n; });
+    S.stats.charisma = clamp((S.stats.charisma || 0) + 3, 0, 100);
+    S.stats.mood = clamp((S.stats.mood || 50) + 8, 0, 100);
+    commit();
+    try { SFX.play('heart'); } catch (e) {}
+    say('«Да», — говорит ' + n.name + ', и ты не сразу веришь. Договариваетесь на субботу. Теперь ' + n.name + ' — твой партнёр, а не просто знакомый, и в разделе «Личная жизнь» появились свидания.');
+    clearActions();
+    addAction('💐 Сразу на свидание', v682DateMenu);
+    addAction('🔙 Домой', function () { refreshAll(); });
+  });
+  addAction('🔙 Назад', function () { renderNpcChoices(n); });
+}
 
 </script>
 <script>
