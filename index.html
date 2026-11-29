@@ -6672,7 +6672,7 @@ function toggleSafe() {
 }
 
 /* ---------- ЭКРАН СОЗДАНИЯ ---------- */
-const GAME_VERSION = '7.20';
+const GAME_VERSION = '7.21';
 /* CREATE — глобал (var, а не const/let), чтобы инлайн-handler'ы в index.html
    (oninput="CREATE.name=this.value" и т.п.) могли его видеть. */
 var CREATE = { surname: '', name: '', patronymic: '', gender: 'female', religion: 'Ислам', nationality: 'татарка', appearance: {}, country: 'Россия', republic: '', city: 'Казань', conditions: [], family: 'both', sibling: 'none' };
@@ -7915,8 +7915,10 @@ function renderActions() {
   if (v.type === 'home') maybeNightKidVisit();
   if (v.type === 'mall') addMallActions();
   if (v.type === 'market') { addAction('Купить продукты', buyFoodMarket); addAction('Торговаться на рынке', haggle); }
-  if (v.type === 'street') addAction('👋 Встретить прохожего', meetRandomNpc);
-  if (v.type === 'park') { addAction('Гулять по парку', walkPark); addAction('Познакомиться на скамейке', meetAtPark); addAction('👋 Случайная встреча', meetRandomNpc); }
+  /* v7.21 (Белла, msg 2333): ручных кнопок случайных встреч на улице и в
+     парке больше нет — прохожие встречаются сами (v684.js). «Познакомиться
+     на скамейке» осталась: это осознанное знакомство, а не случайность. */
+  if (v.type === 'park') { addAction('Гулять по парку', walkPark); addAction('Познакомиться на скамейке', meetAtPark); }
   if (v.type === 'cafe') { addAction('Заказать чай с пирожным', cafeSnack); addAction('☕ Заказать кофе (разные сорта)', cafeCoffee); addAction('Посмотреть на посетителей', cafeWatch); }
   if (v.type === 'school' || v.type === 'college' || v.type === 'university') renderSchoolActions();
   if (v.type === 'extra') renderExtraVenue(v);
@@ -65281,6 +65283,85 @@ function v682AskNpcOut(n) {
 /* мост window→global, дописан сборщиком */
 function v683WorkHub() { return window.v683WorkHub.apply(this, arguments); }
 function v683SideJob() { return window.v683SideJob.apply(this, arguments); }
+</script>
+<script>
+/* =====================================================================
+   v684.js — случайные встречи сами (v7.21)
+   Белла, msg 2333: «Теперь на улице кнопка случайные встречи не нужна,
+   встречи должны быть автоматическими».
+
+   Кнопки «👋 Встретить прохожего» и «👋 Случайная встреча» убраны из
+   движка. Вместо них встреча случается сама, когда ты выходишь на улицу
+   или заходишь в парк: с шансом, зависящим от обаяния. Больше одной такой
+   встречи в день не бывает, чтобы город не превращался в бесконечную
+   очередь знакомств. Житель, который подходит познакомиться (v681),
+   остаётся отдельным событием и с этим не смешивается: если он уже
+   подошёл на этом переходе, второй сцены не будет.
+   ===================================================================== */
+(function () {
+  'use strict';
+
+  function v684OutType() {
+    try {
+      if (!S || !S.venueId) return '';
+      var vv = (typeof venueById === 'function') ? venueById(S.venueId) : null;
+      return (vv && vv.type) ? vv.type : '';
+    } catch (e) { return ''; }
+  }
+
+  function v684Attempt(type) {
+    if (!S || S.dead || S.age < 7) return false;
+    if (typeof meetRandomNpc !== 'function') return false;
+    var day = (typeof todayKey === 'function') ? todayKey() : '';
+    if (!S.flags) S.flags = {};
+    if (!S.flags.v684) S.flags.v684 = { day: day, count: 0 };
+    if (S.flags.v684.day !== day) { S.flags.v684.day = day; S.flags.v684.count = 0; }
+    if (S.flags.v684.count >= 1) return false;
+    /* В парке людей больше, чем на улице, — и встреч там чуть чаще. */
+    var chance = (type === 'park' ? 0.45 : 0.3) + ((S.stats && S.stats.charisma) || 0) / 500;
+    if (Math.random() > chance) return false;
+    S.flags.v684.count++;
+    try { meetRandomNpc(); } catch (e) { return false; }
+    return true;
+  }
+
+  function v684MaybeMeet() {
+    var type = v684OutType();
+    if (type !== 'street' && type !== 'park') return false;
+    return v684Attempt(type);
+  }
+
+  /* Улица: v681 уже может показать «к тебе подходят». Если он это сделал
+     (счётчик подходов вырос за этот же переход), своей сцены не ставим —
+     одна встреча за раз. */
+  var _v684Street = (typeof goStreet === 'function') ? goStreet : null;
+  if (_v684Street) {
+    goStreet = function () {
+      var before = (S && S.flags && S.flags.v681) ? (S.flags.v681.count || 0) : 0;
+      var r = _v684Street.apply(this, arguments);
+      var after = (S && S.flags && S.flags.v681) ? (S.flags.v681.count || 0) : 0;
+      if (after === before) { try { v684MaybeMeet(); } catch (e) {} }
+      return r;
+    };
+  }
+
+  /* Парк и другие места: встреча считается только на улице и в парке. */
+  var _v684Venue = (typeof goToVenue === 'function') ? goToVenue : null;
+  if (_v684Venue) {
+    goToVenue = function () {
+      var r = _v684Venue.apply(this, arguments);
+      try { v684MaybeMeet(); } catch (e) {}
+      return r;
+    };
+  }
+
+  try {
+    window.v684MaybeMeet = v684MaybeMeet;
+  } catch (e) {}
+})();
+
+/* мост window→global, дописан сборщиком */
+function v684MaybeMeet() { return window.v684MaybeMeet.apply(this, arguments); }
 </script>
 <script>
 /* PWA: регистрация service worker (работа офлайн).
