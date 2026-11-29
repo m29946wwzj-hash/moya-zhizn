@@ -6672,7 +6672,7 @@ function toggleSafe() {
 }
 
 /* ---------- ЭКРАН СОЗДАНИЯ ---------- */
-const GAME_VERSION = '7.16';
+const GAME_VERSION = '7.17';
 /* CREATE — глобал (var, а не const/let), чтобы инлайн-handler'ы в index.html
    (oninput="CREATE.name=this.value" и т.п.) могли его видеть. */
 var CREATE = { surname: '', name: '', patronymic: '', gender: 'female', religion: 'Ислам', nationality: 'татарка', appearance: {}, country: 'Россия', republic: '', city: 'Казань', conditions: [], family: 'both', sibling: 'none' };
@@ -12922,14 +12922,14 @@ function npcTalkMenu(n) {
   if (n.lastTalkedYear !== S.date.year) {
     if (n.lastTalkedYear == null && n.meetingYear === S.date.year && n.memory.length === 0) {
       /* совсем свежее знакомство */
-      txt = 'Вы познакомились недавно. Ты здороваешься с ' + P + ': «Алейкум салам, как дела?» ' + (voice === 'cool' ? Cap(pr) + ' отвечает сдержанно, присматриваясь к тебе, — люди с характером не спешат открываться.' : Cap(pr) + ' приветливо отвечает. Приятно, когда рядом есть с кем поговорить.');
+      txt = 'Вы познакомились недавно. Ты здороваешься с ' + P + ': «Привет, как дела?» ' + (voice === 'cool' ? Cap(pr) + ' отвечает сдержанно, присматриваясь к тебе, — люди с характером не спешат открываться.' : Cap(pr) + ' приветливо отвечает. Приятно, когда рядом есть с кем поговорить.');
     } else if (band === 'low') {
       txt = 'Ты здороваешься с ' + P + ': «Как дела?» — и сразу чувствуешь, что у ' + nU(n) + ' что-то не так. Голос тихий, улыбка натянутая. Стоит спросить, что случилось.';
     } else if (band === 'high') {
       txt = 'Ты здороваешься с ' + P + ': «Как дела?» ' + Cap(pr) + ' расцветает — ' + nV(n, 'рада', 'рад') + ' тебя видеть, болтает легко и с улыбкой. После такой встречи и у тебя на душе теплеет.';
     } else {
       txt = pick([
-        'Ты здороваешься с ' + P + ': «Алейкум салам, как дела?» ' + Cap(pr) + ' отвечает: «Салам! Давно не виделись!» Вы обмениваетесь новостями.',
+        'Ты здороваешься с ' + P + ': «Привет, как дела?» ' + Cap(pr) + ' отвечает: «Привет! Давно не виделись!» Вы обмениваетесь новостями.',
         'Ты здороваешься с ' + P + '. «О, привет! Проходи, рассказывай, как ты», — встречает тебя ' + P + '.',
       ]);
     }
@@ -63535,6 +63535,542 @@ renderSchoolActions = function () {
   var r = _v678SchoolActions ? _v678SchoolActions.apply(this, arguments) : undefined;
   try {
     if (S && S.age >= 7) addAction('📔 Дневник — мои оценки', v678Diary);
+  } catch (e) {}
+  return r;
+};
+
+</script>
+<script>
+/* ============================================================================
+   v6.79 — ЖИТЕЛИ ГОРОДА (msg 2287, продолжение).
+
+   Что было. Знакомые в игре рождались с одного татарского списка имён в
+   любом городе и в любой стране: в Берлине тебя окликала Гузель, в Стамбуле
+   — Айгуль. Жителей было ровно столько, сколько успело появиться случайно.
+
+   Что стало.
+   1. У города есть население в 3000 человек. Оно не хранится в сохранении:
+      каждый житель вычисляется из страны, города и своего номера, поэтому
+      один и тот же человек всегда с тем же именем, возрастом и характером,
+      а сейв не растёт.
+   2. Имена — по стране и национальности: в ходу уже существующий набор
+      NAME_DATA (40 национальностей). Знакомые, которых создаёт игра, тоже
+      получают имя своей страны, а не татарское по умолчанию.
+   3. Память. У каждого нового знакомого с первого дня записано, где и когда
+      вы познакомились; дальше разговоры, новости, советы и подарки
+      дописываются в ту же память, и знакомый вспоминает её в беседе.
+   4. Кнопка «🔎 Познакомиться с кем-то новым» в разделе «Друзья и знакомые»:
+      выводит следующего жителя города, знакомит или даёт пройти мимо.
+   ============================================================================ */
+
+/* ---------------------------------------------------------------------------
+   СЛУЖЕБНОЕ: детерминированные числа и национальность города
+   --------------------------------------------------------------------------- */
+function v679R(i, salt) {
+  return v677Hash((S.country || '') + '|' + (S.city || '') + '|' + i + '|' + salt);
+}
+
+function v679PopSize() { return 3000; }
+
+/* Ключ национальности для NAME_DATA. Свой — если он есть в наборе имён,
+   иначе национальность страны; иначе татарка (база игры). */
+function v679HasNat(nat) {
+  return !!(nat && typeof NAME_DATA !== 'undefined' && NAME_DATA && NAME_DATA[nat]);
+}
+
+/* Большинство жителей — национальность страны. Меньшинство — твоя
+   национальность: город многонациональный, но не чужой целиком. */
+/* В базе «Россия» записана как татарская — так было задумано для Казани.
+   Но в стране большинство русских; татары и другие народы идут меньшинством
+   через v679OwnNation. */
+var V679_MAIN_NATION = { 'Россия': 'русская' };
+
+function v679NationKey() {
+  var country = (S && S.country) || '';
+  var nat = V679_MAIN_NATION[country] || ((typeof COUNTRY_NATIONS !== 'undefined' && COUNTRY_NATIONS) ? COUNTRY_NATIONS[country] : '');
+  if (v679HasNat(nat)) return nat;
+  var own = (S && S.char && S.char.nationality) || '';
+  if (v679HasNat(own)) return own;
+  return 'татарка';
+}
+
+function v679OwnNation() {
+  var own = (S && S.char && S.char.nationality) || '';
+  return v679HasNat(own) ? own : null;
+}
+
+function v679NationShow(nat, gender) {
+  if (gender === 'male' && typeof NATION_MALE !== 'undefined' && NATION_MALE[nat]) return NATION_MALE[nat];
+  return nat;
+}
+
+/* ---------------------------------------------------------------------------
+   ЖИТЕЛЬ ГОРОДА ПО НОМЕРУ
+   --------------------------------------------------------------------------- */
+function v679PersonAt(i) {
+  var nat = v679NationKey();
+  /* четверть жителей — другой национальности: город не бывает однородным,
+     но и чужого имени на каждом шагу быть не должно */
+  if (v679R(i, 'mix') % 10 < 3) {
+    var own = v679OwnNation();
+    if (own && own !== nat) nat = own;
+    else {
+      var alt = (typeof COUNTRY_NATIONS !== 'undefined' && COUNTRY_NATIONS) ? COUNTRY_NATIONS[S.country] : '';
+      if (alt && alt !== nat && v679HasNat(alt)) nat = alt;
+    }
+  }
+  var data = (typeof NAME_DATA !== 'undefined' && NAME_DATA[nat]) ? NAME_DATA[nat] : NAME_DATA['татарка'];
+  var gender = (v679R(i, 'g') % 2 === 0) ? 'female' : 'male';
+  var firsts = (gender === 'female' ? data.f : data.m) || data.f;
+  var lasts = (gender === 'female' ? data.sf : data.sm) || data.sm || data.sf;
+  var name = firsts[v679R(i, 'n') % firsts.length];
+  var surname = lasts ? lasts[v679R(i, 's') % lasts.length] : '';
+
+  /* Возраст: у детей и подростков — ровесники, у взрослых — взрослые */
+  var age;
+  if (S.age <= 17) {
+    if (v679R(i, 'ageband') % 100 < 55) age = Math.max(3, Math.min(17, S.age + (v679R(i, 'a') % 5) - 2));
+    else age = 18 + (v679R(i, 'a') % 50);
+  } else {
+    age = Math.max(16, Math.min(78, S.age + (v679R(i, 'a') % 33) - 16));
+  }
+
+  var pers = (typeof NPC_PERSONALITIES !== 'undefined' && NPC_PERSONALITIES)
+    ? NPC_PERSONALITIES[v679R(i, 'p') % NPC_PERSONALITIES.length]
+    : { key: 'добродушная', resist: 0, desc: 'открыта и приветлива' };
+
+  return {
+    i: i,
+    id: 'pop_' + (S.country || '') + '_' + (S.city || '') + '_' + i,
+    name: name,
+    surname: surname,
+    gender: gender,
+    age: age,
+    nationality: nat,
+    personality: pers.key,
+    personalityDesc: pers.desc,
+    resist: pers.resist,
+  };
+}
+
+function v679RoleFor(p) {
+  var female = p.gender === 'female';
+  var f = function (a, b) { return female ? a : b; };
+  if (S.age <= 17 && Math.abs(p.age - S.age) <= 2) return f('одноклассница', 'одноклассник');
+  if (p.age <= 17) return f('знакомая', 'знакомый');
+  var pickRole = v679R(p.i, 'role') % 100;
+  if (S.age >= 16 && pickRole < 30) return f('коллега', 'коллега');
+  if (pickRole < 55) return f('подруга', 'друг');
+  if (pickRole < 75) return f('соседка', 'сосед');
+  if (p.age >= 30 && p.age <= 65 && pickRole < 88) return f('наставница', 'наставник');
+  return f('знакомая', 'знакомый');
+}
+
+/* ---------------------------------------------------------------------------
+   ЗНАКОМЫЙ ИЗ ЖИТЕЛЯ ГОРОДА
+   --------------------------------------------------------------------------- */
+function v679NpcFromPerson(p) {
+  var role = v679RoleFor(p);
+  var n = {
+    id: p.id,
+    name: p.name,
+    surname: p.surname,
+    gender: p.gender,
+    role: role,
+    age: p.age,
+    nationality: p.nationality,
+    mood: 50 + (v679R(p.i, 'm') % 30),
+    trust: 20 + (v679R(p.i, 't') % 25),
+    charisma: 40 + (v679R(p.i, 'c') % 30),
+    energy: 60 + (v679R(p.i, 'e') % 35),
+    happiness: 50 + (v679R(p.i, 'h') % 30),
+    personality: p.personality,
+    personalityDesc: p.personalityDesc,
+    resist: p.resist,
+    memory: [],
+    meetingYear: S.date.year,
+    lastTalkedYear: null,
+    from: 'population',
+  };
+  n.memory.push({
+    key: 'meet',
+    text: 'Познакомились в городе ' + (S.city || '—') + ' в ' + S.date.year + ' году',
+    year: S.date.year,
+  });
+  return n;
+}
+
+/* ---------------------------------------------------------------------------
+   ИМЕНА ДЛЯ ВСЕХ ЗНАКОМЫХ, А НЕ ТОЛЬКО ДЛЯ ЖИТЕЛЕЙ ГОРОДА
+   Школьные друзья, коллеги и случайные встречи создаются функцией makeNpc
+   со старым татарским списком. Здесь имя переписывается по стране.
+   --------------------------------------------------------------------------- */
+var _v679MakeNpc = (typeof makeNpc === 'function') ? makeNpc : null;
+makeNpc = function (role) {
+  var n = _v679MakeNpc ? _v679MakeNpc(role) : null;
+  if (!n) return n;
+  try {
+    var nat = v679NationKey();
+    /* иногда знакомый — твоей национальности */
+    if (v679R(v677Hash(String(n.id || '')), 'mix') % 10 < 2) {
+      var own = v679OwnNation();
+      if (own && own !== nat) nat = own;
+    }
+    var data = NAME_DATA[nat] || NAME_DATA['татарка'];
+    var firsts = (n.gender === 'female' ? data.f : data.m) || data.f;
+    var lasts = (n.gender === 'female' ? data.sf : data.sm) || data.sm || data.sf;
+    n.name = firsts[v677Hash((n.id || '') + '|n') % firsts.length];
+    if (lasts) n.surname = lasts[v677Hash((n.id || '') + '|s') % lasts.length];
+    n.nationality = nat;
+    if (!Array.isArray(n.memory)) n.memory = [];
+    if (!n.memory.length) {
+      n.memory.push({ key: 'meet', text: 'Познакомились в городе ' + (S.city || '—') + ' в ' + S.date.year + ' году', year: S.date.year });
+    }
+  } catch (e) {}
+  return n;
+};
+
+/* ---------------------------------------------------------------------------
+   НОВОЕ ЗНАКОМСТВО
+   --------------------------------------------------------------------------- */
+var V679_PLACES = ['на улице', 'в парке', 'у кафе', 'в торговом центре', 'на остановке', 'в библиотеке', 'у булочной'];
+
+function v679NextPerson() {
+  if (!S.flags) S.flags = {};
+  if (!S.flags.v679) S.flags.v679 = { idx: 0 };
+  var known = {};
+  (S.npcs || []).forEach(function (n) { if (n && n.id) known[n.id] = 1; });
+  var start = S.flags.v679.idx || 0;
+  var total = v679PopSize();
+  for (var k = 0; k < total; k++) {
+    var i = (start + k) % total;
+    var p = v679PersonAt(i);
+    if (!known[p.id]) {
+      S.flags.v679.idx = (i + 1) % total;
+      return p;
+    }
+  }
+  return null;
+}
+
+function v679MeetSomeone() {
+  if (S.age < 3) { say('Тебе ещё совсем мало лет — знакомства подождут, пока подрастёшь.'); return; }
+  var p = v679NextPerson();
+  if (!p) { say('Ты уже перезнакомилась со всем городом — новых лиц пока нет.'); return; }
+  var place = V679_PLACES[v679R(p.i, 'place') % V679_PLACES.length];
+  var natShow = v679NationShow(p.nationality, p.gender);
+  var natLine = '';
+  if (p.nationality && S.char && S.char.nationality && p.nationality !== S.char.nationality) {
+    natLine = ' — ' + natShow;
+  }
+  clearActions();
+  divider('🌆 Новое знакомство');
+  say('Ты ' + place + ' и замечаешь незнаком' + (p.gender === 'female' ? 'ую девушку' : 'ого парня') + '. ' + p.name + (p.surname ? ' ' + p.surname : '') + ', ' + p.age + ' ' + yearWord(p.age) + natLine + '. ' + Cap(p.personalityDesc) + '. Ты можешь подойти и заговорить — или пройти мимо.');
+  addAction('💬 Подойти и познакомиться', function () {
+    var n = v679NpcFromPerson(p);
+    S.npcs = S.npcs || [];
+    S.npcs.push(n);
+    S.stats.charisma = clamp(S.stats.charisma + 2, 0, 100);
+    S.stats.mood = clamp(S.stats.mood + 2, 0, 100);
+    commit();
+    try { SFX.play('talk'); } catch (e) {}
+    say('Ты подходишь и представляешься. ' + n.name + ' отвечает ' + (n.gender === 'female' ? 'спокойно и приветливо' : 'спокойно и приветливо') + '. Вы немного говорите о городе, о погоде, о жизни — и знакомство остаётся в памяти у обоих. ' + n.name + ' теперь в разделе «Друзья и знакомые».');
+    renderNpcChoices(n);
+  });
+  addAction('🚶 Пройти мимо', function () {
+    say('Ты проходишь мимо. ' + p.name + ' остаётся позади — может, ещё встретитесь.');
+    refreshAll();
+  });
+  addAction('🔙 Назад', function () { openNpcMenu(); });
+}
+
+/* Дверь в меню знакомых — рядом с закрытием списка */
+var _v679NpcMenu = (typeof openNpcMenu === 'function') ? openNpcMenu : null;
+openNpcMenu = function () {
+  if (_v679NpcMenu) _v679NpcMenu.apply(this, arguments);
+  try {
+    if (S && S.age >= 3) addAction('🔎 Познакомиться с кем-то новым', v679MeetSomeone);
+  } catch (e) {}
+};
+
+</script>
+<script>
+/* ============================================================================
+   v6.80 — ВСЁ ЖИЛЬЁ И ЖИВАЯ ШКОЛЬНАЯ ЖИЗНЬ (msg 2287, продолжение).
+
+   1. ЖИЛЬЁ. В агентстве было восемь вариантов — от комнаты в общежитии до
+      особняка, без студий, трёшек, таунхаусов и домов за городом. Добавлены
+      недостающие: комната в коммуналке, студия, трёхкомнатная квартира,
+      таунхаус, пентхаус, дом в деревне, дом у моря, загородная вилла.
+      Покупка и аренда, с мебелью по комнатам — как у прежних вариантов.
+
+   2. ШКОЛЬНАЯ ЖИЗНЬ. В школе была только учёба: уроки, домашние задания,
+      дневник. Теперь на экране школы есть кнопка «🏫 Школьная жизнь»:
+      контрольные, олимпиады, экскурсии, соревнования, спектакль, собрание,
+      ссора подруг, дежурство. У каждого события два-три выбора и последствия
+      для оценок, настроения и здоровья.
+   ============================================================================ */
+
+/* ---------------------------------------------------------------------------
+   ЖИЛЬЁ: недостающие варианты
+   --------------------------------------------------------------------------- */
+(function () {
+  if (typeof HOUSING_OPTIONS === 'undefined' || !Array.isArray(HOUSING_OPTIONS)) return;
+  var extra = [
+    { name: 'Комната в коммуналке (аренда)', price: 8000, rent: true, rooms: 1 },
+    { name: 'Студия (аренда)', price: 18000, rent: true, rooms: 1 },
+    { name: 'Трёхкомнатная квартира (аренда)', price: 35000, rent: true, rooms: 3 },
+    { name: 'Дом в деревне (аренда)', price: 20000, rent: true, rooms: 3 },
+    { name: 'Студия (покупка)', price: 2000000, rent: false, rooms: 1 },
+    { name: 'Трёхкомнатная квартира (покупка)', price: 6500000, rent: false, rooms: 3 },
+    { name: 'Таунхаус (покупка)', price: 9500000, rent: false, rooms: 4 },
+    { name: 'Дом у моря (покупка)', price: 15000000, rent: false, rooms: 5 },
+    { name: 'Пентхаус (покупка)', price: 25000000, rent: false, rooms: 4 },
+    { name: 'Загородная вилла (покупка)', price: 30000000, rent: false, rooms: 6 },
+  ];
+  extra.forEach(function (h) {
+    var exists = HOUSING_OPTIONS.some(function (x) { return x.name === h.name; });
+    if (!exists) HOUSING_OPTIONS.push(h);
+  });
+})();
+
+/* ---------------------------------------------------------------------------
+   ШКОЛЬНАЯ ЖИЗНЬ
+   --------------------------------------------------------------------------- */
+function v680MarkFor(subject, bonus) {
+  var intel = (S && S.stats && typeof S.stats.intelligence === 'number') ? S.stats.intelligence : 50;
+  var mark = 3;
+  if (intel + (bonus || 0) >= 45) mark = 4;
+  if (intel + (bonus || 0) >= 75) mark = 5;
+  if (S.stats.energy < 25) mark -= 1;
+  if (mark < 2) mark = 2;
+  if (mark > 5) mark = 5;
+  if (S.education) {
+    if (!Array.isArray(S.education.marks)) S.education.marks = [];
+    S.education.marks.push({
+      subject: subject,
+      mark: mark,
+      cls: (S.education.grade || 1),
+      date: (S.date.day + '.' + S.date.month + '.' + S.date.year),
+    });
+    if (S.education.marks.length > 80) S.education.marks = S.education.marks.slice(-80);
+  }
+  return mark;
+}
+
+function v680StatAdd(key, delta) {
+  if (!S || !S.stats) return;
+  S.stats[key] = clamp((S.stats[key] || 0) + delta, 0, 100);
+}
+
+function v680SchoolEventDone(text) {
+  commit();
+  say(text);
+  addAction('🏫 Что ещё в школе?', v680SchoolLife);
+  addAction('🔙 В школу', function () { refreshAll(); });
+}
+
+var V680_EVENTS = [
+  function controlWork() {
+    var subj = (S.education && S.education.grade <= 4) ? 'Математика' : 'Алгебра';
+    clearActions();
+    divider('🏫 Контрольная работа');
+    say('Сегодня контрольная по предмету «' + subj + '». Учительница раздаёт листы и предупреждает: «Списывать не получится — у каждого свой вариант». Время идёт.');
+    addAction('📚 Готовиться всю ночь', function () {
+      v680StatAdd('energy', -12);
+      v680StatAdd('intelligence', 2);
+      var m = v680MarkFor(subj, 8);
+      v680SchoolEventDone('Ты просидела над учебником до полуночи. Утром глаза слипаются, но формулы сами всплывают в голове. Оценка за контрольную: ' + m + '.');
+    });
+    addAction('✍️ Писать как знаешь', function () {
+      var m = v680MarkFor(subj, 0);
+      v680SchoolEventDone('Ты садишься и пишешь спокойно, без паники. Где-то сомневаешься, где-то догадываешься. Оценка за контрольную: ' + m + '.');
+    });
+    addAction('👀 Посмотреть к соседке', function () {
+      var caught = Math.random() < 0.4;
+      if (caught) {
+        v680StatAdd('mood', -6);
+        v680SchoolEventDone('Учительница замечает твой взгляд и молча забирает лист. В дневнике — запись о списывании, настроение испорчено.');
+      } else {
+        var m = v680MarkFor(subj, 4);
+        v680SchoolEventDone('Ты осторожно заглядываешь в лист соседки и дописываешь ответ. Учительница ничего не замечает. Оценка: ' + m + '.');
+      }
+    });
+    addAction('🔙 Не сейчас', function () { v680SchoolLife(); });
+  },
+
+  function olympiad() {
+    clearActions();
+    divider('🏫 Олимпиада');
+    say('Учительница объявляет школьную олимпиаду: «Кто хочет попробовать силы? Задания сложные, но интересные». Несколько человек уже подняли руки.');
+    addAction('🏅 Участвовать', function () {
+      var won = Math.random() < (S.stats.intelligence >= 60 ? 0.55 : 0.25);
+      if (won) {
+        v680StatAdd('mood', 8);
+        v680StatAdd('intelligence', 3);
+        v680SchoolEventDone('Ты сидишь над задачами до последней минуты — и побеждаешь! Грамота за первое место висит на доске объявлений, учительница тобой гордится.');
+      } else {
+        v680StatAdd('intelligence', 2);
+        v680SchoolEventDone('Задачи оказываются труднее, чем казалось. Ты не побеждаешь, но разбираешь несколько новых приёмов — и это остаётся с тобой.');
+      }
+    });
+    addAction('🙅 Отказаться', function () {
+      v680StatAdd('mood', 1);
+      v680SchoolEventDone('Ты решаешь не участвовать. Спокойный день без лишнего волнения — иногда это тоже выбор.');
+    });
+  },
+
+  function excursion() {
+    clearActions();
+    divider('🏫 Экскурсия');
+    say('Класс собирается на экскурсию в музей. Учительница просит сдать деньги на билет и предупреждает, что вернётесь к вечеру.');
+    addAction('🚌 Поехать', function () {
+      v680StatAdd('mood', 6);
+      v680StatAdd('intelligence', 1);
+      v680StatAdd('energy', -6);
+      v680SchoolEventDone('Автобус везёт вас через город. В музее ты долго стоишь у одного зала — старинные вещи оказываются живее, чем на картинках. Домой возвращаешься уставшая и довольная.');
+    });
+    addAction('🏠 Остаться', function () {
+      v680SchoolEventDone('Ты остаёшься. В школе непривычно тихо, а день проходит спокойно.');
+    });
+  },
+
+  function sport() {
+    clearActions();
+    divider('🏫 Соревнования');
+    say('В школе спортивные соревнования между классами. Учитель физкультуры ищет желающих побежать эстафету.');
+    addAction('🏃 Вызваться', function () {
+      var win = Math.random() < 0.5;
+      v680StatAdd('energy', -10);
+      if (win) {
+        v680StatAdd('mood', 8);
+        v680SchoolEventDone('Ты бежишь последней в команде и обгоняешь соперницу на самом финише. Класс кричит твоё имя — приятно до мурашек.');
+      } else {
+        v680StatAdd('mood', 2);
+        v680SchoolEventDone('Ты выкладываешься, но команда приходит второй. Обидно, однако тренер говорит, что ты бежала хорошо.');
+      }
+    });
+    addAction('🙅 Поболеть за своих', function () {
+      v680StatAdd('mood', 3);
+      v680SchoolEventDone('Ты стоишь у края площадки и болеешь за своих. Кричать вместе со всеми весело, и класс кажется дружнее.');
+    });
+  },
+
+  function play() {
+    clearActions();
+    divider('🏫 Школьный спектакль');
+    say('К школьному празднику готовят спектакль. Учительница ищет, кто сыграет главную роль, — и смотрит в твою сторону.');
+    addAction('🎭 Согласиться', function () {
+      v680StatAdd('energy', -6);
+      v680StatAdd('charisma', 4);
+      v680StatAdd('mood', 6);
+      v680SchoolEventDone('Репетиции идут неделю. На празднике ты выходишь на сцену — коленки дрожат, но голос звучит. Зал хлопает, и ты запоминаешь этот день надолго.');
+    });
+    addAction('🎨 Помочь с декорациями', function () {
+      v680StatAdd('mood', 3);
+      v680SchoolEventDone('Ты рисуешь задник сцены и клеишь деревья из картона. Пусть не на сцене, зато спектакль получился красивым.');
+    });
+  },
+
+  function quarrel() {
+    clearActions();
+    divider('🏫 Ссора');
+    say('Две девочки из класса поссорились и не разговаривают. Одна из них — твоя знакомая — сидит в стороне и молчит.');
+    addAction('🤝 Попробовать помирить', function () {
+      var ok = Math.random() < 0.6;
+      if (ok) {
+        v680StatAdd('charisma', 3);
+        v680StatAdd('mood', 4);
+        v680SchoolEventDone('Ты говоришь с обеими по очереди, и оказывается, что ссора была из-за пустяка. К концу перемены они уже смеются вместе.');
+      } else {
+        v680StatAdd('mood', -3);
+        v680SchoolEventDone('Ты вмешиваешься, но обе обижаются и на тебя. Приходится отступить и подождать, пока всё уляжется само.');
+      }
+    });
+    addAction('🚶 Не вмешиваться', function () {
+      v680SchoolEventDone('Ты решаешь не лезть в чужую ссору. Иногда это мудрее, чем кажется.');
+    });
+  },
+
+  function duty() {
+    clearActions();
+    divider('🏫 Дежурство');
+    say('Ты дежуришь по классу: нужно вымыть доску, полить цветы и проверить, закрыты ли окна.');
+    addAction('🧹 Сделать всё как надо', function () {
+      v680StatAdd('energy', -4);
+      v680StatAdd('mood', 2);
+      v680SchoolEventDone('Ты аккуратно всё делаешь: доска блестит, цветы политы, окна закрыты. Учительница благодарит тебя перед всем классом.');
+    });
+    addAction('😴 Сделать на скорую руку', function () {
+      var caught = Math.random() < 0.5;
+      if (caught) {
+        v680StatAdd('mood', -4);
+        v680SchoolEventDone('Учительница замечает сухую тряпку и неполитые цветы. Она ничего не говорит, но смотрит так, что становится стыдно.');
+      } else {
+        v680SchoolEventDone('Ты быстро проходишься тряпкой и убегаешь. Никто не замечает — но осадок остаётся.');
+      }
+    });
+  },
+
+  function newClassmate() {
+    clearActions();
+    divider('🏫 Новенькая');
+    say('В класс пришла новенькая — тихая девочка, которая никого не знает. На перемене она стоит у окна одна.');
+    addAction('👋 Подойти и познакомиться', function () {
+      v680StatAdd('charisma', 3);
+      v680StatAdd('mood', 4);
+      v680SchoolEventDone('Ты подходишь и представляешься. Она сначала стесняется, потом оттаивает — и вы уже вместе идёте в столовую. У тебя новая знакомая.');
+    });
+    addAction('🙈 Не подходить', function () {
+      v680SchoolEventDone('Ты остаёшься в стороне. Новенькая так и стоит у окна одна до конца перемены.');
+    });
+  },
+
+  function teacherHelp() {
+    clearActions();
+    divider('🏫 Учительница просит помочь');
+    say('После уроков учительница просит помочь разобрать тетради и подготовить класс к завтрашнему дню.');
+    addAction('✋ Помочь', function () {
+      v680StatAdd('energy', -5);
+      v680StatAdd('intelligence', 1);
+      v680SchoolEventDone('Вы вместе разбираете тетради, и учительница рассказывает, как проверяет работы. Ты узнаёшь пару вещей, о которых не говорят на уроках.');
+    });
+    addAction('🏃 Сказать, что спешишь', function () {
+      v680SchoolEventDone('Ты извиняешься и уходишь. Учительница кивает, но в голосе слышно лёгкое разочарование.');
+    });
+  },
+
+  function notebook() {
+    clearActions();
+    divider('🏫 Потерянная тетрадь');
+    say('Перед уроком ты не находишь свою тетрадь. Учительница уже идёт по рядам и собирает работы.');
+    addAction('🔍 Искать по партам', function () {
+      var found = Math.random() < 0.7;
+      if (found) {
+        v680SchoolEventDone('Ты обшариваешь парты и находишь тетрадь под чужими учебниками. Успеваешь сдать работу вовремя.');
+      } else {
+        v680StatAdd('mood', -4);
+        v680SchoolEventDone('Тетради нигде нет. Приходится объяснять учительнице, и она оставляет тебя после уроков.');
+      }
+    });
+    addAction('🗣️ Честно сказать', function () {
+      v680StatAdd('mood', -1);
+      v680SchoolEventDone('Ты признаёшься, что тетрадь потерялась. Учительница вздыхает, но разрешает принести работу завтра.');
+    });
+  },
+];
+
+function v680SchoolLife() {
+  if (!S || S.age < 7) { say('Школьная жизнь начнётся, когда пойдёшь в школу.'); return; }
+  var ev = V680_EVENTS[Math.floor(Math.random() * V680_EVENTS.length)];
+  try { ev(); } catch (e) { say('В школе сегодня спокойный день.'); refreshAll(); }
+}
+
+var _v680SchoolActions = (typeof renderSchoolActions === 'function') ? renderSchoolActions : null;
+renderSchoolActions = function () {
+  var r = _v680SchoolActions ? _v680SchoolActions.apply(this, arguments) : undefined;
+  try {
+    if (S && S.age >= 7) addAction('🏫 Школьная жизнь — что происходит', v680SchoolLife);
   } catch (e) {}
   return r;
 };
