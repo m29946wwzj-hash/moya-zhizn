@@ -6672,7 +6672,7 @@ function toggleSafe() {
 }
 
 /* ---------- ЭКРАН СОЗДАНИЯ ---------- */
-const GAME_VERSION = '7.19';
+const GAME_VERSION = '7.20';
 /* CREATE — глобал (var, а не const/let), чтобы инлайн-handler'ы в index.html
    (oninput="CREATE.name=this.value" и т.п.) могли его видеть. */
 var CREATE = { surname: '', name: '', patronymic: '', gender: 'female', religion: 'Ислам', nationality: 'татарка', appearance: {}, country: 'Россия', republic: '', city: 'Казань', conditions: [], family: 'both', sibling: 'none' };
@@ -55765,18 +55765,10 @@ function v665PaperSfx() { return window.v665PaperSfx.apply(this, arguments); }
     if (S.shopView) return;
     if (typeof v611CheckGoOut === 'function' && !v666QuietGoOut()) return;
 
+    /* v7.20: отдельная кнопка «Выйти на улицу одной» убрана по просьбе
+       Беллы (msg 2327). Обычный выход на улицу уже даёт движок
+       («Выйти на улицу (город)»), а дубль у двери только путал список. */
     var mar = v666Married();
-    addAction('🚶♀️ Выйти на улицу одной', function () {
-      v666WalkTick();
-      if (mar) {
-        say('Ты выходишь одна — без охраны, без водителя, без чужого взгляда в спину. ' +
-            'Никто не идёт следом, и от этого город кажется больше и тише. ' +
-            'Ты идёшь, куда хочешь, и останавливаешься там, где тебе нравится.');
-        try { v666LetOut(); } catch (e) {}
-      }
-      commit();
-      if (typeof goStreet === 'function') goStreet();
-    });
 
     if (mar) {
       addAction('🛡️ Выйти на улицу с охраной', function () {
@@ -59480,12 +59472,76 @@ function v673HealthMenu() { return window.v673HealthMenu.apply(this, arguments);
     }
   }
 
+  /* v7.20 (Белла, msg 2327): «почему в детстве нельзя стать вейлой?
+     Красивой девочкой». Взрослое превращение ребёнку не подходит — и не
+     по запрету, а по тону: там про мужчин и взрослую красоту. Поэтому у
+     ребёнка своя, детская вейла: сияющие волосы, лёгкий шаг, восторг двора
+     и класса — и та же метка S.char.veela, чтобы взрослой она проснулась
+     уже вейлой. */
+  v674VeelaChild = function () {
+    if (!v674HasMagic()) { if (typeof say === 'function') say('Палочка в руке молчит: магии в тебе пока нет.'); return; }
+    var girl = !(S && S.char && S.char.gender === 'male');
+    var f = v674Flags();
+    try { if (S.char) { S.char.veela = 1; S.char.beauty = Math.max(Number(S.char.beauty || 50), 90); } } catch (e) {}
+    try { if (f) { f.veela = 1; f.veelaChild = 1; } } catch (e) {}
+    try { if (S && S.stats) S.stats.mood = Math.max(0, Math.min(100, Number(S.stats.mood || 60) + 10)); } catch (e) {}
+    if (typeof SFX !== 'undefined' && SFX && SFX.play) {
+      try { SFX.play('spell_light'); } catch (e) {}
+      try { SFX.play('heart'); } catch (e) {}
+    }
+    if (typeof commit === 'function') { try { commit(); } catch (e) {} }
+    v674Head('✨ Ты становишься вейлой');
+    if (typeof say === 'function') {
+      say('Ты произносишь это слово шёпотом — и по волосам пробегает свет. Не взрослое сияние, а мягкое, как солнечный зайчик: волосы начинают блестеть, глаза становятся ярче, а шаг — таким лёгким, будто ты вот-вот оттолкнёшься от пола и полетишь.\n\n' +
+        (girl
+          ? 'Ты смотришь в зеркало и видишь красивую девочку — ту самую, какой всегда хотела быть: чистые глаза, румянец, волосы, которые не нужно расчёсывать. И в классе, и во дворе все вдруг оборачиваются тебе вслед.'
+          : 'Ты смотришь в зеркало и видишь красивого мальчика — глаза ярче, волосы блестят, осанка сама становится ровной. И в классе, и во дворе все вдруг оборачиваются тебе вслед.') +
+        '\n\nТы пока маленькая вейла. Настоящая, взрослая сила придёт с годами — а это её начало.');
+    }
+    v674Push('🪞 Посмотреть на себя в зеркало', function () { v674VeelaChildLook(); });
+    v674Push('🔙 Вернуться к делам', function () { v674ExitScreen(); });
+    v674Flush();
+    v674SceneKeep = 1;
+    v674OnScreen = true;
+  }
+
+  /* Детский экран «я — вейла»: тот же взгляд в зеркало, но без взрослых
+     подробностей. Им же пользуется кнопка «Смотреть на себя — вейлу»,
+     когда персонаж ещё ребёнок. */
+  v674VeelaChildLook = function () {
+    var girl = !(S && S.char && S.char.gender === 'male');
+    if (typeof SFX !== 'undefined' && SFX && SFX.play) { try { SFX.play('spell_charm'); } catch (e) {} }
+    v674Head('✨ Ты — вейла');
+    if (typeof say === 'function') {
+      say('В зеркале — ты, но какая-то другая. Волосы блестят так, будто их вымыли в солнечном свете, глаза ярче, на щеках румянец. Ты поворачиваешь голову — и движение выходит плавным, будто ты танцуешь.\n\n' +
+        (girl
+          ? 'Это не взрослая красота, а детская: та, от которой взрослые умилённо вздыхают, а ребята во дворе провожают взглядом и потом долго не могут вспомнить, что хотели сказать.'
+          : 'Это не взрослая красота, а детская: та, от которой взрослые умилённо вздыхают, а девчонки во дворе провожают взглядом и потом долго не могут вспомнить, что хотели сказать.') +
+        '\n\nТы — вейла. Пока маленькая, но настоящая.');
+    }
+    v674Push('🪞 Посмотреть ещё раз', function () { v674VeelaChildLook(); });
+    v674Push('🔄 Вернуть себе обычный вид', function () { v674VeelaOff(); });
+    v674Push('🔙 Вернуться к делам', function () { v674ExitScreen(); });
+    v674Flush();
+    v674SceneKeep = 1;
+    v674OnScreen = true;
+  }
+
+  v674VeelaLabel = function () {
+    if (typeof isAdult === 'function' && !isAdult()) {
+      return (S && S.char && S.char.gender === 'male')
+        ? '✨ Стать маленькой вейлой: красивым мальчиком с сияющими волосами и лёгким шагом'
+        : '✨ Стать маленькой вейлой: красивой девочкой с сияющими волосами и лёгким шагом';
+    }
+    return '✨ Стать вейлой: неземная красота, сияющая кожа, неслышный шаг — жми, и ты уже другая';
+  }
+
   v674VeelaSpell = function () {
     /* v6.77: вейлой можно стать и до замужества, и вовсе без любимого
        человека — превращение касается только её. Гейт мужа остаётся
        у остальных сцен v6.74, здесь он снят. */
     if (typeof SAFE_MODE !== 'undefined' && SAFE_MODE) { if (typeof say === 'function') say('Сейчас не время.'); return; }
-    if (typeof isAdult === 'function' && !isAdult()) { if (typeof say === 'function') say('Сейчас не время.'); return; }
+    if (typeof isAdult === 'function' && !isAdult()) { v674VeelaChild(); return; }
     if (!v674HasMagic()) { if (typeof say === 'function') say('Палочка в руке молчит: магии в тебе пока нет.'); return; }
     if (v674IsVeela()) {
       /* Один список на весь экран: заголовок, текст и выход стоят
@@ -59633,6 +59689,8 @@ function v673HealthMenu() { return window.v673HealthMenu.apply(this, arguments);
   }
 
   v674VeelaLookRender = function () {
+    /* Ребёнку — детский экран: взрослый текст про мужчин ему не по возрасту. */
+    if (typeof isAdult === 'function' && !isAdult()) { v674VeelaChildLook(); return; }
     var hus = (S && S.partner && S.partner.name) ? S.partner.name : '\u043c\u0443\u0436';
     v674Head('\u2728 \u0422\u044b \u2014 \u0432\u0435\u0439\u043b\u0430');
     /* ОДИН вызов say, а не три. Белла: «в зеркале не описано что девушка
@@ -59654,10 +59712,10 @@ function v673HealthMenu() { return window.v673HealthMenu.apply(this, arguments);
           'это не ты, какой была, а ты, какой тебя видят со стороны, — ' +
           'и ты понимаешь, что от этой улыбки у любого мужчины пересыхает в горле.\n\n' +
           'Это и есть вейла: не платье и не украшение, а то, что от тебя ' +
-          'невозможно отвести взгляд.\n\n' +
-          hus + ' рядом. Он молчит и смотрит — и ты знаешь, что он видит.');
+          'невозможно отвести взгляд.' +
+          ((S && S.partner) ? '\n\n' + hus + ' рядом. Он молчит и смотрит — и ты знаешь, что он видит.' : ''));
     }
-    v674Push('💄 Подойти к ' + hus + ' и посмотреть, что будет', function () { v674VeelaMeet(); });
+    if (S && S.partner) v674Push('💄 Подойти к ' + hus + ' и посмотреть, что будет', function () { v674VeelaMeet(); });
     v674Push('🔄 Вернуть себе обычный вид', function () { v674VeelaOff(); });
     v674Push('🔙 Вернуться к делам', function () { v674ExitScreen(); });
     v674Flush();
@@ -59748,7 +59806,7 @@ function v673HealthMenu() { return window.v673HealthMenu.apply(this, arguments);
     v674PushDiv('🔄 Ты снова обычная');
     if (typeof say === 'function') say('Ты отпускаешь это. Свет гаснет медленно, как закат: ' +
       'сначала руки, потом лицо. Через минуту в зеркале снова ты — настоящая, со своими ' +
-      'годами и своим лицом. Муж, кажется, выдыхает.');
+      'годами и своим лицом.' + (S && S.partner ? ' ' + ((S.partner.name) || 'Муж') + ', кажется, выдыхает.' : ''));
     if (typeof commit === 'function') { try { commit(); } catch (e) {} }
     /* Экран обязан заканчиваться выходом. Без него игрок оставался
        с ящиком и без единой кнопки в нём: возврат к обычному виду был
@@ -59776,8 +59834,7 @@ function v673HealthMenu() { return window.v673HealthMenu.apply(this, arguments);
                раньше не говорила ни откуда она берётся, ни как узнать,
                что превращение состоялось. Теперь в подписи — и вход,
                и признак. */
-            addAction('✨ Стать вейлой: неземная красота, сияющая кожа, неслышный шаг — ' +
-              'жми, и ты уже другая', function () {
+            addAction(v674VeelaLabel(), function () {
               v674VeelaSpell();
             });
           }
@@ -59795,8 +59852,7 @@ function v673HealthMenu() { return window.v673HealthMenu.apply(this, arguments);
                 addAction('💄 Смотреть на себя — вейлу', function () { v674VeelaLook(); });
                 addAction('🔄 Вернуть себе обычный вид', function () { v674VeelaOff(); });
               } else {
-                addAction('✨ Стать вейлой: неземная красота, сияющая кожа, неслышный шаг — ' +
-                  'жми, и ты уже другая', function () { v674VeelaSpell(); });
+                addAction(v674VeelaLabel(), function () { v674VeelaSpell(); });
               }
               try { if (typeof renderActions === 'function') renderActions(); } catch (e) {}
             } else {
@@ -60001,8 +60057,7 @@ function v673HealthMenu() { return window.v673HealthMenu.apply(this, arguments);
           if (typeof renderActions === 'function') renderActions();
           if (typeof renderActions === 'function') renderActions();
         });
-        v674Push('✨ Стать вейлой: неземная красота, сияющая кожа, неслышный шаг — ' +
-          'жми, и ты уже другая', function () { v674VeelaSpell(); });
+        v674Push(v674VeelaLabel(), function () { v674VeelaSpell(); });
       } else if (signGone) {
         v674Push('🎒 Школа магии: попробовать поступить', function () {
           /* Функции v670SchoolInvite в игре нет — не зовём то, чего нет:
@@ -64478,7 +64533,13 @@ function v682LoveHub() {
   say('Рядом с тобой — ' + p.name + (p.surname ? ' ' + p.surname : '') + ', ' + p.age + ' ' + yearWord(p.age) + ', работает ' + (p.job || 'в городе') + '. Вы: ' + v682StageLabel(p) + '. Доверие: ' + Math.round(p.trust) + ' из 100. Свиданий: ' + dates + '.');
   addAction('💐 Пригласить на свидание', v682DateMenu);
   addAction('🤍 Поговорить с ' + p.name, talkPartner);
-  if (stageGte(p.stage, 'любовь')) addAction('💍 Сделать предложение', v682ProposeMenu);
+  /* v7.20 (Белла, msg 2327): предложение делает мужчина. У девушки-игрока
+     кнопки «Сделать предложение» больше нет — она может намекнуть, и тогда
+     с предложением приходит он сам. */
+  if (stageGte(p.stage, 'любовь')) {
+    if (S.char && S.char.gender === 'male') addAction('💍 Сделать предложение', v682ProposeMenu);
+    else addAction('💍 Намекнуть на свадьбу', v682HintMarriage);
+  }
   addAction('📖 Наша история', function () { v682LoveStory(p); });
   addAction('🔙 Домой', function () { refreshAll(); });
 }
@@ -64619,6 +64680,7 @@ function v682ProposeMenu() {
   if (!p) { v682LoveHub(); return; }
   partnerInit(p);
   if (S.married) { say('Ты уже замужем за ' + p.name + '.'); v682LoveHub(); return; }
+  if (S.char && S.char.gender !== 'male') { v682HintMarriage(); return; }
   if (!isAdult()) { say('Предложение делают, когда уже взрослый. Подожди до восемнадцати.'); return; }
   if (!stageGte(p.stage, 'любовь')) { say('Предложение делают, когда в сердце уже любовь. Сейчас у вас ' + v682StageLabel(p) + ' — сначала нужно узнать друг друга ближе.'); return; }
   clearActions();
@@ -64629,6 +64691,7 @@ function v682ProposeMenu() {
 }
 
 function v682Propose() {
+  if (S.char && S.char.gender !== 'male') { v682HintMarriage(); return; }
   var p = partnerInit(S.partner);
   var chance = 50 + Math.round(p.trust / 3) + (p.dates || 0) * 2;
   if (chance > 95) chance = 95;
@@ -64653,6 +64716,81 @@ function v682Propose() {
   say('Ты достаёшь коробочку и спрашиваешь. ' + p.name + ' смотрит на кольцо, потом на тебя — и улыбается так, что всё становится ясно раньше слов. «Да. Конечно да». Он' + (p.gender === 'female' ? 'а' : '') + ' обнимает тебя прямо посреди улицы, и прохожие улыбаются.');
   addAction('💒 Выбрать свадьбу', v682WeddingPlan);
   addAction('🔙 Домой', function () { refreshAll(); });
+}
+
+
+/* ---------------------------------------------------------------------------
+   ОН ДЕЛАЕТ ПРЕДЛОЖЕНИЕ
+   Девушка-игрок предложение не делает (Белла, msg 2327) — она может
+   намекнуть, а с кольцом приходит он сам. Свадьба после этого та же.
+   --------------------------------------------------------------------------- */
+function v682HintMarriage() {
+  var p = S.partner;
+  if (!p) { v682LoveHub(); return; }
+  partnerInit(p);
+  if (S.married) { say('Вы с ' + p.name + ' уже женаты.'); v682LoveHub(); return; }
+  if (!isAdult()) { say('О свадьбе говорят, когда уже взрослый. Подожди до восемнадцати.'); return; }
+  if (!stageGte(p.stage, 'любовь')) { say('О свадьбе рано: сейчас у вас ' + v682StageLabel(p) + '. Сначала нужно, чтобы в сердце была любовь.'); return; }
+  clearActions();
+  divider('💍 Разговор о будущем');
+  say('Вы сидите вдвоём, и разговор сам сворачивает к будущему. Ты думаешь о том, что хотела бы прожить это будущее с ' + p.name + ' — и слова уже почти готовы сорваться с языка.');
+  addAction('💍 Сказать прямо: «Ты на мне женишься?»', function () { v682HintResult('прямо'); });
+  addAction('🌅 Намекнуть мягко, за чаем', function () { v682HintResult('мягко'); });
+  addAction('🔙 Назад', v682LoveHub);
+}
+
+function v682HintResult(kind) {
+  var p = partnerInit(S.partner);
+  var chance = (kind === 'прямо' ? 58 : 38) + Math.round(p.trust / 4) + (p.dates || 0) * 2;
+  if (chance > 95) chance = 95;
+  clearActions();
+  divider('💍 Разговор о будущем');
+  if (rnd(100) < chance) {
+    say(kind === 'прямо'
+      ? 'Ты спрашиваешь прямо. ' + p.name + ' замирает, смотрит на тебя долго — и вдруг улыбается так, будто ждал этого вопроса давно.'
+      : 'Ты говоришь о будущем осторожно, будто между делом. ' + p.name + ' слушает, ставит чашку и смотрит на тебя внимательно — и ты понимаешь, что он услышал всё, что ты не сказала.');
+    if (typeof SFX !== 'undefined' && SFX && SFX.play) { try { SFX.play('heart'); } catch (e) {} }
+    addAction('💞 ' + p.name + ' достаёт кольцо', v682HeProposes);
+  } else {
+    p.mood = clamp(p.mood - 3, 0, 100);
+    p.trust = clamp(p.trust + 3, 0, 100);
+    partnerRemember(p, 'proposal_wait', 'говорили о свадьбе — ' + (p.gender === 'female' ? 'она' : 'он') + ' попросил' + (p.gender === 'female' ? 'а' : '') + ' ещё немного времени');
+    commit();
+    say(kind === 'прямо'
+      ? p.name + ' качает головой: «Я хочу этого. Правда хочу. Но не так, на бегу — дай мне немного времени». Он берёт твою руку и держит крепко, и ты понимаешь: это не «нет», это «скоро».'
+      : p.name + ' мягко переводит разговор, но потом всё-таки возвращается к нему сам: «Знаешь, я тоже об этом думаю. Просто мне нужно ещё немного времени».');
+    addAction('🔙 Домой', function () { refreshAll(); });
+  }
+}
+
+function v682HeProposes() {
+  var p = partnerInit(S.partner);
+  clearActions();
+  divider('💍 Он делает предложение');
+  say('Позже, когда вы уже собираетесь расходиться, ' + p.name + ' вдруг останавливает тебя. Он достаёт из кармана маленькую бархатную коробочку, опускается на одно колено — и в комнате становится очень тихо.\n\n«Я хотел сказать это красиво, но получается как получается. Выходи за меня». В коробочке кольцо, и свет в комнате будто становится теплее.');
+  if (typeof SFX !== 'undefined' && SFX && SFX.play) { try { SFX.play('heart'); } catch (e) {} }
+  addAction('💞 Сказать «да»', function () {
+    p.mood = clamp(p.mood + 14, 0, 100);
+    p.trust = clamp(p.trust + 10, 0, 100);
+    partnerRemember(p, 'proposal_yes', (p.gender === 'female' ? 'сделала' : 'сделал') + ' предложение — ты сказала «да»');
+    if (!S.flags) S.flags = {};
+    S.flags.v682HeProposed = S.date.year;
+    commit();
+    try { SFX.play('heart'); } catch (e) {}
+    clearActions();
+    divider('💍 Ответ «да»');
+    say('Ты говоришь «да» — и ' + p.name + ' выдыхает так, будто весь вечер не дышал. Он надевает кольцо тебе на палец, руки у него немного дрожат. Вы обнимаетесь, и ты чувствуешь, как быстро бьётся его сердце.');
+    addAction('💒 Выбрать свадьбу', v682WeddingPlan);
+    addAction('🔙 Домой', function () { refreshAll(); });
+  });
+  addAction('⏳ Попросить время подумать', function () {
+    p.mood = clamp(p.mood - 4, 0, 100);
+    p.trust = clamp(p.trust + 2, 0, 100);
+    partnerRemember(p, 'proposal_wait', 'сделал предложение — ты попросила время подумать');
+    commit();
+    say('Ты просишь время. ' + p.name + ' кивает и убирает коробочку, но не выглядит обиженным: «Я никуда не спешу. Просто знай, что я серьёзно». Он целует тебя в лоб и уходит.');
+    addAction('🔙 Домой', function () { refreshAll(); });
+  });
 }
 
 function v682WeddingPlan() {
@@ -64970,6 +65108,179 @@ function v682AskNpcOut(n) {
   addAction('🔙 Назад', function () { renderNpcChoices(n); });
 }
 
+</script>
+<script>
+/* =====================================================================
+   v683.js — работа подробнее (v7.20)
+   Белла, msg 2327: «события на работе — повышения, конфликты, подработки».
+
+   Что делает модуль:
+   1. Досыпает в WORK_EVENTS живые сцены: конфликт с коллегой, разговор
+      с начальником, просьба подменить смену, премия, аврал, корпоратив,
+      найденная ошибка. Они выпадают сами в рабочий день (движок уже
+      выбирает событие).
+   2. Добавляет домашнюю кнопку «💼 Работа и подработки»: видно должность,
+      зарплату, сколько дней до повышения и кто из коллег рядом; оттуда же
+      берётся вечерняя подработка — раз в день, за энергию.
+   ===================================================================== */
+(function () {
+  'use strict';
+
+  function v683Has(obj) { return Object.prototype.toString.call(obj) === '[object Array]'; }
+
+  /* ------------------------------------------------------------------
+     1. НОВЫЕ РАБОЧИЕ СОБЫТИЯ
+     ------------------------------------------------------------------ */
+  var V683_EVENTS = [
+    { div: '⚡ Конфликт с коллегой', scene: 'Коллега срывает на тебе раздражение из-за чужой ошибки: «Мне теперь за это отдуваться, а виноватых нет». Голос у него на взводе, вокруг все притихли и делают вид, что очень заняты.', choices: [
+      { text: '🤝 Спокойно поговорить и разобраться', fx: { charisma: 2, mood: 1 }, sound: 'talk', res: 'Ты не повышаешь голос: спокойно раскладываешь, кто что делал. Коллега выдыхает, извиняется и уже нормально говорит с тобой. Ссоры не вышло — и это лучший исход.' },
+      { text: '🛡️ Твёрдо сказать, что это не твоя вина', fx: { charisma: 1, mood: -1 }, res: 'Ты спокойно, но твёрдо говоришь, что к этой ошибке отношения не имеешь. Коллега замолкает — спорить не с чем. Неприятно, но границы свои ты обозначила.' },
+      { text: '🚶 Отойти и не ввязываться', fx: { mood: -1 }, res: 'Ты молча возвращаешься к своим делам. Через полчаса коллега сам приходит извиниться: понял, что сорвался зря.' },
+    ] },
+    { div: '👔 Начальник вызывает к себе', scene: 'Начальник просит зайти. В кабинете он хмурится: «Кто-то не сдал отчёт вовремя. Я смотрю на тебя». Ты точно знаешь, что свой отчёт сдала в срок.', choices: [
+      { text: '📄 Спокойно показать, что всё сдано вовремя', fx: { intelligence: 1, mood: 2 }, sound: 'page', res: 'Ты открываешь почту и показываешь отправку — с датой и временем. Начальник кивает: «Хорошо. Тогда вопрос не к тебе». Ты выходишь с прямыми плечами.' },
+      { text: '🙏 Извиниться и пообещать проверить', fx: { charisma: 1, mood: -2 }, res: 'Ты извиняешься, хотя вины нет, и обещаешь проверить. Начальник смягчается. Иногда проще согласиться — но осадок остаётся.' },
+    ] },
+    { div: '💼 Просят подменить смену', scene: 'Коллега подходит с просьбой: «Можешь отработать за меня вечер? Заплатят сверху, а мне правда нужно уйти по-семейному».', choices: [
+      { text: '💪 Согласиться и отработать двойную', fx: { money: 1500, energy: -15, mood: -2 }, sound: 'cash', res: 'Ты остаёшься на вторую смену. Вечер длинный, ноги гудят, зато сверху капает приятная сумма — и коллега этого не забудет.' },
+      { text: '🙅 Отказаться — у тебя свои планы', fx: { mood: 1 }, res: 'Ты мягко отказываешь: «Извини, у меня вечер занят». Коллега кивает без обиды. Свои планы тоже важны — и это нормально.' },
+    ] },
+    { div: '💰 Премия по итогам месяца', scene: 'В конце дня начальник объявляет: «По итогам месяца есть премия. Я посмотрел, кто как работал». И называет твоё имя.', choices: [
+      { text: '😊 Поблагодарить и порадоваться', fx: { money: 2000, mood: 6 }, sound: 'applause', res: 'Ты благодаришь — и правда радуешься. Труд заметили, и на душе становится теплее. Премия приятно пополняет кошелёк.' },
+      { text: '🤔 Спросить, за что именно', fx: { money: 2000, intelligence: 1 }, res: 'Ты уточняешь, что именно отметили. Начальник перечисляет: сроки, качество, помощь другим. Полезно знать, что ценят, — и премия уже твоя.' },
+    ] },
+    { div: '😰 Внезапный аврал', scene: 'Среди дня объявляют аврал: сроки сдвинулись, нужно срочно всё доделать. Все остаются. Кто-то вздыхает, кто-то уже открывает нужные файлы.', choices: [
+      { text: '🔥 Включиться и помочь всем', fx: { energy: -12, money: 1200, mood: -2 }, sound: 'typing', res: 'Ты включаешься в общий аврал. К вечеру всё готово, и за сверхурочные начисляют доплату. Усталость есть, но и дело сделано.' },
+      { text: '⏳ Сделать своё и уйти вовремя', fx: { mood: 1 }, res: 'Ты спокойно доделываешь свои задачи и уходишь в срок. Аврал — не твоя война, и вечер остаётся твоим.' },
+    ] },
+    { div: '🎉 Коллеги зовут в кафе', scene: 'Пятница. Коллеги собираются в кафе неподалёку: «Отметим конец недели, посидим по-человечески».', choices: [
+      { text: '🥳 Пойти со всеми', fx: { money: -800, mood: 9, charisma: 1 }, sound: 'party', res: 'Вечер выходит тёплым: разговоры, смех, чьи-то истории. Ты возвращаешься поздно, но с чувством, что работа — это ещё и люди.' },
+      { text: '🏡 Пойти домой отдыхать', fx: { energy: 5, mood: 3 }, res: 'Ты вежливо отказываешься и едешь домой. Тихий вечер, любимая еда, отдых — иногда это лучше любого кафе.' },
+    ] },
+    { div: '📝 Замеченная ошибка', scene: 'Ты замечаешь ошибку в бумагах, которые начальник уже подписал. Мелочь, но она может выйти боком.', choices: [
+      { text: '✋ Сразу сказать начальнику', fx: { intelligence: 2, mood: -1 }, sound: 'page', res: 'Ты идёшь и говоришь. Начальник сначала хмурится, потом благодарит: «Хорошо, что заметила». Ошибку исправляют до того, как она стала проблемой.' },
+      { text: '🤫 Тихо исправить и промолчать', fx: { intelligence: 1, mood: -2 }, res: 'Ты исправляешь сама, никому не говоря. Всё в порядке — но весь день носишь это с собой, как камешек в ботинке.' },
+    ] },
+  ];
+
+  try {
+    if (typeof WORK_EVENTS !== 'undefined' && v683Has(WORK_EVENTS)) {
+      for (var i = 0; i < V683_EVENTS.length; i++) WORK_EVENTS.push(V683_EVENTS[i]);
+    }
+  } catch (e) {}
+
+  /* ------------------------------------------------------------------
+     2. РАБОТА И ПОДРАБОТКИ
+     ------------------------------------------------------------------ */
+  function v683DayKey() {
+    try { return S.date.year + '-' + S.date.month + '-' + S.date.day; } catch (e) { return '0'; }
+  }
+
+  function v683SideDone() {
+    try { return S.flags && S.flags.v683SideDay === v683DayKey(); } catch (e) { return false; }
+  }
+
+  function v683WorkHub() {
+    if (!S || S.dead) return;
+    if (!S.job) { if (typeof say === 'function') say('У тебя пока нет работы.'); if (typeof refreshAll === 'function') refreshAll(); return; }
+    if (typeof ensureCareer === 'function') S.job = ensureCareer(S.job);
+    var job = S.job;
+    if (typeof clearActions === 'function') clearActions();
+    if (typeof divider === 'function') divider('💼 Работа: ' + (job.title || ''));
+    var lines = [];
+    lines.push('Ты работаешь: ' + (job.title || job.baseTitle || '') + '. Зарплата: ' + money(job.salary || 0) + ' в месяц.');
+    lines.push('Отработано дней: ' + (job.workDays || 0) + '.');
+    var left = (typeof careerDaysLeft === 'function') ? careerDaysLeft(job) : 0;
+    if (left > 0) lines.push('До следующей ступени — ' + left + ' ' + dayWord(left) + '. Повышение придёт само, когда наберётся стаж.');
+    else lines.push('Это вершина этой должности — выше в ней не подняться.');
+    if (job.colleagues && job.colleagues.length) {
+      lines.push('Рядом коллеги: ' + job.colleagues.map(function (c) { return c.name + ' (дружба ' + Math.round(c.friend || 0) + ')'; }).join(', ') + '.');
+    }
+    if (v683SideDone()) lines.push('Сегодня ты уже подрабатывал' + (S.char && S.char.gender === 'male' ? '' : 'а') + '.');
+    else if (S.stats.energy < 25) lines.push('На подработку сегодня сил нет — отдохни.');
+    else lines.push('После работы можно взять подработку: раз в день, за деньги и за силы.');
+    if (typeof say === 'function') say(lines.join('\n'));
+
+    if (!v683SideDone() && S.stats.energy >= 25) {
+      addAction('🛵 Подработать курьером (+2 500 ₽)', function () { v683SideJob('курьер'); });
+      if (S.age >= 18) {
+        addAction('🍽️ Подработать официантом (+3 000 ₽)', function () { v683SideJob('официант'); });
+        addAction('📦 Разгрузить товар (+3 500 ₽)', function () { v683SideJob('грузчик'); });
+      }
+      if ((S.stats.intelligence || 0) >= 45) {
+        addAction('✍️ Написать тексты на заказ (+3 200 ₽)', function () { v683SideJob('тексты'); });
+      }
+    }
+    addAction('🚶 Пойти на работу', function () { if (typeof goToWork === 'function') goToWork(); });
+    addAction('🔙 Назад', function () { if (typeof refreshAll === 'function') refreshAll(); });
+  }
+
+  function v683SideJob(kind) {
+    if (!S || !S.job) { if (typeof refreshAll === 'function') refreshAll(); return; }
+    if (v683SideDone()) { if (typeof say === 'function') say('Сегодня ты уже подрабатывал' + (S.char && S.char.gender === 'male' ? '' : 'а') + '. Давай завтра.'); return; }
+    if (S.stats.energy < 25) { if (typeof say === 'function') say('Сил на подработку нет. Сначала отдохни.'); return; }
+
+    var pay = 0, energyCost = 0, hours = 3, scene = '', gain = null;
+    if (kind === 'курьер') {
+      pay = 2500; energyCost = 20; hours = 3;
+      scene = 'Вечером ты берёшь заказы и колесишь по городу: подъезды, домофоны, «спасибо, вы быстро». Ветер в лицо, ноги устают, зато к концу смены в кармане приятная сумма.';
+    } else if (kind === 'официант') {
+      pay = 3000; energyCost = 22; hours = 4;
+      scene = 'Ты выходишь в вечернюю смену: подносы, улыбки, занятые столики. К закрытию ноги гудят, но чаевые приятно звенят в кармане, а с гостями ты научилась говорить легко.';
+      gain = { charisma: 1 };
+    } else if (kind === 'грузчик') {
+      pay = 3500; energyCost = 28; hours = 4;
+      scene = 'Ты разгружаешь машину с товаром: коробки, ящики, тяжёлые паллеты. Работа простая и честная — к вечеру спина ноет, зато платят хорошо.';
+    } else {
+      pay = 3200; energyCost = 12; hours = 3;
+      scene = 'Вечером ты садишься за тексты на заказ: пара статей, правки, заголовки. Голова работает, руки отдыхают, и заказчик доволен — просит писать ещё.';
+      gain = { intelligence: 1 };
+    }
+
+    S.stats.money += pay;
+    S.stats.energy = clamp(S.stats.energy - energyCost, 0, 100);
+    S.stats.mood = clamp(S.stats.mood - 1, 0, 100);
+    if (gain) {
+      for (var k in gain) { if (S.stats[k] !== undefined) S.stats[k] = clamp(S.stats[k] + gain[k], 0, 100); }
+    }
+    if (!S.flags) S.flags = {};
+    S.flags.v683SideDay = v683DayKey();
+    try { if (typeof advanceHours === 'function') advanceHours(hours); } catch (e) {}
+    try { if (typeof commit === 'function') commit(); } catch (e) {}
+    try { if (typeof SFX !== 'undefined' && SFX && SFX.play) SFX.play('cash'); } catch (e) {}
+    if (typeof clearActions === 'function') clearActions();
+    if (typeof divider === 'function') divider('💼 Подработка');
+    if (typeof say === 'function') say(scene + ' Заработано: +' + money(pay) + '. Теперь можно отдохнуть.');
+    addAction('🔙 К работе', v683WorkHub);
+    addAction('🏡 Домой', function () { if (typeof refreshAll === 'function') refreshAll(); });
+  }
+
+  /* Домашняя кнопка. Ставим её только дома и только тому, у кого есть
+     работа: на улице и в гостях она не нужна, а без работы ведёт в
+     пустой экран. */
+  var _v683Home = (typeof addHomeActions === 'function') ? addHomeActions : null;
+  if (_v683Home) {
+    addHomeActions = function () {
+      try {
+        var cur = (typeof currentVenue === 'function') ? currentVenue() : null;
+        var atHome = !!(cur && cur.type === 'home');
+        if (atHome && S && !S.dead && S.job) {
+          addAction('💼 Работа и подработки', v683WorkHub);
+        }
+      } catch (e) {}
+      return _v683Home.apply(this, arguments);
+    };
+  }
+
+  try {
+    window.v683WorkHub = v683WorkHub;
+    window.v683SideJob = v683SideJob;
+  } catch (e) {}
+})();
+
+/* мост window→global, дописан сборщиком */
+function v683WorkHub() { return window.v683WorkHub.apply(this, arguments); }
+function v683SideJob() { return window.v683SideJob.apply(this, arguments); }
 </script>
 <script>
 /* PWA: регистрация service worker (работа офлайн).
