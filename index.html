@@ -6672,7 +6672,7 @@ function toggleSafe() {
 }
 
 /* ---------- ЭКРАН СОЗДАНИЯ ---------- */
-const GAME_VERSION = '7.22';
+const GAME_VERSION = '7.23';
 /* CREATE — глобал (var, а не const/let), чтобы инлайн-handler'ы в index.html
    (oninput="CREATE.name=this.value" и т.п.) могли его видеть. */
 var CREATE = { surname: '', name: '', patronymic: '', gender: 'female', religion: 'Ислам', nationality: 'татарка', appearance: {}, country: 'Россия', republic: '', city: 'Казань', conditions: [], family: 'both', sibling: 'none' };
@@ -7979,6 +7979,7 @@ function renderActions() {
   if (S.partTime && v.type !== 'home') addAction('Подработать (' + S.partTime.title + ')', teenWorkDay);
   if (S.age >= 13 && S.age < 18 && (v.type === 'street' || v.type === 'market')) addTeenJobs();
   if (S.studyingAbroad && (v.type === 'street')) addAction('🛫 Вернуться в родной город (' + S.homeCity.city + ')', returnHomeFromAbroad);
+  if (v.type === 'street') addAction('🎫 Купить билет в другой город', function () { if (typeof openTicketMenu === 'function') openTicketMenu(); });
 
   divider('Персонаж');
   addAction('🧍 Осмотреть себя', viewSelf);
@@ -13890,6 +13891,18 @@ function kidsTime() {
 
 /* ================= ДЕТИ ================= */
 const KID_PERSONALITIES = ['спокойный', 'любознательный', 'непослушный', 'упрямый', 'весёлый', 'стеснительный', 'активный', 'мечтательный'];
+/* v7.23 (Белла): характер девочки — в женском роде («стеснительная»,
+   а не «стеснительный»). Старые сейвы хранят мужскую форму, поэтому
+   переводим при показе, а не при создании. */
+const KID_PERS_F = {
+  'спокойный': 'спокойная', 'любознательный': 'любознательная',
+  'непослушный': 'непослушная', 'упрямый': 'упрямая', 'весёлый': 'весёлая',
+  'стеснительный': 'стеснительная', 'активный': 'активная', 'мечтательный': 'мечтательная'
+};
+function kidPersWord(w, gender) {
+  if (gender === 'male') return w;
+  return KID_PERS_F[w] || w;
+}
 const KID_GIRL_NAMES = ['Амина', 'Мадина', 'Лейла', 'Айгуль', 'Гузель', 'Аиша', 'Марьям', 'Фатима', 'Динара', 'Сафия', 'Зухра', 'Алия'];
 const KID_BOY_NAMES = ['Амир', 'Тимур', 'Карим', 'Данияр', 'Марат', 'Ильяс', 'Рустам', 'Булат', 'Артур', 'Самир', 'Юсуф', 'Дамир'];
 
@@ -13958,6 +13971,15 @@ function kidNameCase(name, c) {
     if (low === 'я') return n.slice(0, -1) + 'ю';
     if (low === 'о' || low === 'е' || low === 'и' || low === 'у' || low === 'э' || low === 'ю') return n;
     if (low === 'ь') return n.slice(0, -1) + 'я';
+    return n + 'а';
+  }
+  if (c === 'gen') {            /* кого? нет кого — Зухры, Айши, Тимура */
+    if (low === 'а') {
+      var stem = n.slice(0, -1).toLowerCase();
+      return n.slice(0, -1) + (/[шжчщцкгх]$/.test(stem) ? 'и' : 'ы');
+    }
+    if (low === 'я' || low === 'ь') return n.slice(0, -1) + 'и';
+    if (low === 'й') return n.slice(0, -1) + 'я';
     return n + 'а';
   }
   if (c === 'dat') {            /* кому? — Зухре, Тимуру */
@@ -14288,7 +14310,7 @@ function adoptChild(k) {
   S.orphanPool = S.orphanPool.filter(x => x !== k);
   commit();
   SFX.play('year');
-  say('Документы оформлены. Ты забираешь ' + k.name + ' домой. Теперь у тебя есть ребёнок — его можно найти в разделе «Мои дети».');
+  say('Документы оформлены. Ты забираешь ' + k.name + ' домой. Теперь у тебя есть ' + (k.gender === 'male' ? 'сын' : 'дочь') + ' — ' + (k.gender === 'male' ? 'его' : 'её') + ' можно найти в разделе «Мои дети».');
   refreshAll();
 }
 function helpOrphanage() {
@@ -14330,7 +14352,7 @@ function babyPool(force) {
 function babyInfo(b) {
   return b.name + ' — ' + (b.gender === 'female' ? 'девочка' : 'мальчик') + ', ' + b.ageMonths + ' ' + monthWord(b.ageMonths) + '.\n' +
     'Здоровье: ' + Math.round(b.health) + '/100\n' +
-    'Характер: ' + b.personality + '\n' +
+    'Характер: ' + kidPersWord(b.personality, b.gender) + '\n' +
     'Глазки: ' + b.eyes + ', волосики: ' + b.hairColor + ', кожа: ' + b.skin + '\n' +
     'Особые отметки: ' + b.note;
 }
@@ -14358,7 +14380,7 @@ function babyMeet(b) {
     if (S.stats.money < 200) { say('Не хватает денег (нужно 200 ₽).'); return; }
     S.stats.money -= 200; b.health = clamp(b.health + 3, 0, 100);
     commit(); SFX.play('cash');
-    say('Ты даришь ' + b.name + ' мягкую погремушку. Малыш сжимает её кулачком и затихает. Потрачено 200 ₽.');
+    say('Ты даришь ' + b.name + ' мягкую погремушку. ' + (b.gender === 'male' ? 'Малыш' : 'Малышка') + ' сжимает её кулачком и затихает. Потрачено 200 ₽.');
   });
   addAction('🔙 К другим малышам', visitBabyHome);
 }
@@ -14377,7 +14399,7 @@ function adoptBaby(b) {
   S.babyPool = S.babyPool.filter(x => x !== b);
   commit();
   SFX.play('year');
-  say('Документы готовы. Ты забираешь ' + b.name + ' домой в тёплых одеяльцах. Малыш теперь твой — он в разделе «Мои дети», и о нём можно заботиться.');
+  say('Документы готовы. Ты забираешь ' + b.name + ' домой в тёплых одеяльцах. ' + (b.gender === 'male' ? 'Малыш теперь твой — он' : 'Малышка теперь твоя — она') + ' в разделе «Мои дети», и о ' + (b.gender === 'male' ? 'нём' : 'ней') + ' можно заботиться.');
   refreshAll();
 }
 function helpBabyHome() {
@@ -14401,16 +14423,16 @@ function openChildrenMenu() {
     return;
   }
   S.kids.forEach(k => {
-    addAction(k.name + ' · ' + k.age + ' ' + yearWord(k.age) + ' · ' + k.personality + (k.misbehaving ? ' · ⚠️ балуется' : ''), () => renderChildMenu(normKid(k)));
+    addAction(k.name + ' · ' + k.age + ' ' + yearWord(k.age) + ' · ' + kidPersWord(k.personality, k.gender) + (k.misbehaving ? ' · ⚠️ балуется' : ''), () => renderChildMenu(normKid(k)));
   });
   if (S.kidFurniture.length) addAction('🛏️ Детская мебель (' + S.kidFurniture.length + ')', () => { say('Домашняя детская комната: ' + S.kidFurniture.join(', ') + '.'); });
   addAction('🔙 Закрыть', () => { refreshAll(); });
 }
-function renderChildMenu(k) {
+function renderChildMenu(k, keepText) {
   clearActions();
   divider('Дети: ' + k.name);
   let lines = [];
-  lines.push(k.name + ' — ' + (k.gender === 'female' ? 'девочка' : 'мальчик') + ', ' + k.age + ' ' + yearWord(k.age) + '. Характер: ' + k.personality + '.');
+  lines.push(k.name + ' — ' + (k.gender === 'female' ? 'девочка' : 'мальчик') + ', ' + k.age + ' ' + yearWord(k.age) + '. Характер: ' + kidPersWord(k.personality, k.gender) + '.');
   lines.push('Настроение: ' + Math.round(k.mood) + '/100 · Послушание: ' + Math.round(k.obedience) + '/100');
   lines.push('🍽️ Сытость: ' + Math.round(k.hunger) + '/100' + (k.hunger < 20 ? ' — очень голоден(на) и капризничает!' : k.hunger < 50 ? ' — проголодался(ась)' : ''));
   lines.push('📍 Сейчас ' + k.name + ' ' + kidActivity(k) + '. Находится: ' + kidLocation(k) + '.');
@@ -14433,7 +14455,7 @@ function renderChildMenu(k) {
   }
   if (kidWaitingPickup(k)) lines.push('⏰ Занятия закончились — ' + k.name + ' ждёт, когда его(её) заберут из ' + (k.inSchool ? 'школы' : 'детского сада') + '.');
   if (k.schoolIncident) lines.push('📞 Учитель жаловался на ' + k.name + ' — замечание ещё не разобрано.');
-  say(lines.join('\n'));
+  if (!keepText) say(lines.join('\n'));
 
   if (k.bio && k.age < 2 && (k.breastfeeding || k.bottlefeeding)) addAction(k.breastfeeding ? '🍼 Покормить малыша грудью' : '🍼 Покормить малыша смесью', () => k.breastfeeding ? breastfeedKid(k) : bottleFeedKid(k));
   else if (k.hunger >= 90) addAction('✅ ' + k.name + ' сыт(а)', () => { say(k.name + ' недавно поел(а) и сейчас сыт(а). Сытость: ' + Math.round(k.hunger) + '/100.'); renderChildMenu(k); });
@@ -14489,7 +14511,7 @@ function kidHygieneCheck(k) {
     k.mood = clamp(k.mood + 4, 0, 100);
     k.health = clamp(k.health + 2, 0, 100);
     commit(); SFX.play('brush');
-    say('Ты наносишь детскую пасту на маленькую щётку и чистишь ' + k.name + ' зубки — по кругу, чтобы ни один не пропустить. ' + k.name + ' показывает тебе белые зубы: «Смотри, как блестят!»');
+    say('Ты наносишь детскую пасту на маленькую щётку и чистишь ' + kidNameCase(k.name, 'dat') + ' зубки — по кругу, чтобы ни один не пропустить. ' + k.name + ' показывает тебе белые зубы: «Смотри, как блестят!»');
     kidHygieneCheck(k);
   };
   say((p === 'm' ? 'Утро.' : 'Вечер.') + ' Сейчас ' + k.name + ': умыт(а) — ' + (hy[p + 'Wash'] ? 'да' : 'нет') + ', зубы — ' + (hy[p + 'Teeth'] ? 'да' : 'нет') + '. Что сделаем?');
@@ -14501,7 +14523,7 @@ function kidHygieneCheck(k) {
     k.mood = clamp(k.mood + 5, 0, 100);
     commit(); SFX.play('musicbox');
     say('Умытый(ая), с чистыми зубами, ' + k.name + ' зевает и просится в кроватку. Ты укрываешь одеялом и целуешь в лоб. Хороший день — теперь можно спать спокойно.');
-    renderChildMenu(k);
+    renderChildMenu(k, true);
   });
   if (p === 'm' && hy.mWash && hy.mTeeth) addAction('🍳 Накормить и продолжить утро', () => { renderChildMenu(k); });
   addAction('🔙 К ребёнку', () => renderChildMenu(k));
@@ -14537,7 +14559,7 @@ function maybeNightKidVisit() {
     addAction('🛌 Продолжить свои дела', () => { refreshAll(); });
   };
   addAction('🤗 Пустить к себе в кровать и обнять', () => settle('Ты приоткрываешь одеяло, и ' + k.name + ' забирается к тебе, сворачиваясь тёплым комочком под боком. Ты гладишь по волосам, и уже через минуту слышишь ровное дыхание — он(а) спит, больше ничего не боясь.'));
-  addAction('🚶 Отвести обратно и побыть рядом, пока не заснёт', () => settle('Ты берёшь ' + k.name + ' за руку и отводишь в детскую. Садишься на край кроватки и гладишь по спине, пока дыхание не становится ровным. Потом укрываешь одеялом и целуешь в лоб: «Спи спокойно».'));
+  addAction('🚶 Отвести обратно и побыть рядом, пока не заснёт', () => settle('Ты берёшь ' + kidNameCase(k.name, 'acc') + ' за руку и отводишь в детскую. Садишься на край кроватки и гладишь по спине, пока дыхание не становится ровным. Потом укрываешь одеялом и целуешь в лоб: «Спи спокойно».'));
   addAction('📖 Прочитать сказку прямо здесь', () => settle('Ты садишься рядом и негромко читаешь сказку про храброго зайца. ' + k.name + ' слушает, зевает, веки тяжелеют — и к концу страницы сон побеждает. Ты закрываешь книжку и выключаешь свет.'));
   addAction('🎵 Спеть колыбельную', () => settle('Ты поёшь тихую колыбельную, гладя ' + k.name + ' по плечу. Голос убаюкивает — сначала дыхание становится глубоким, потом и «спокойной ночи» не слышно. Ты укрываешь и оставляешь дверь чуть приоткрытой.'));
   addAction('💧 Напоить тёплым молоком и проводить', () => settle('Ты наливаешь чуть тёплого молока, и ' + k.name + ' пьёт, согреваясь и успокаиваясь. Ты укутываешь в одеяло покрепче и относишь в кроватку. Сладкого сна, малыш.'));
@@ -14575,7 +14597,7 @@ function batheKid(k) {
   commit(); SFX.play('water');
   setTimeout(() => { try { SFX.play('talk'); } catch (e) {} }, 500);
   say('Ты набираешь в ванну тёплую воду, добавляешь пену и пускаешь резинового утёнка. ' + k.name + ' садится в воду и с восторгом ловит пузыри, смеётся и хлопает по воде. Ты намыливаешь мягкой губкой, ополаскиваешь и заворачиваешь в пушистое полотенце. ' + k.name + ' теперь чистый(ая) и пахнет детским мылом.');
-  renderChildMenu(k);
+  renderChildMenu(k, true);
 }
 /* v6.3/v6.10: сейчас ребёнок вне дома — в саду/школе или идёт оттуда.
    Учитывает, отвезли ли ребёнка сегодня и забрали ли его (v6.10). */
@@ -14702,7 +14724,7 @@ function kidsArgueMenu(k1, k2) {
   addAction('📖 Усадить в разные комнаты читать', () => {
     k1.mood = clamp(k1.mood + 4, 0, 100); k2.mood = clamp(k2.mood + 4, 0, 100);
     calm();
-    say('Ты уводишь ' + k1.name + ' в одну комнату с книжкой, а ' + k2.name + ' — в другую. Через полчаса тишины дети уже не помнят, из-за чего ссорились.');
+    say('Ты уводишь ' + kidNameCase(k1.name, 'acc') + ' в одну комнату с книжкой, а ' + k2.name + ' — в другую. Через полчаса тишины дети уже не помнят, из-за чего ссорились.');
   });
   addAction('🧸 Занять обоих общей игрой', () => {
     k1.mood = clamp(k1.mood + 10, 0, 100); k2.mood = clamp(k2.mood + 10, 0, 100);
@@ -14744,7 +14766,7 @@ function kidsArgueMenu(k1, k2) {
     S.stats.mood = clamp(S.stats.mood + 6, 0, 100);
     k1.mood = clamp(k1.mood + 7, 0, 100); k2.mood = clamp(k2.mood + 7, 0, 100);
     calm();
-    say('Ты обнимаешь ' + k1.name + ', просишь прощения за то, что кричала, и показываешь, как мириться. Дети повторяют: обнимаются и говорят друг другу «прости». Так они учатся на твоём примере.');
+    say('Ты обнимаешь ' + kidNameCase(k1.name, 'acc') + ', просишь прощения за то, что кричала, и показываешь, как мириться. Дети повторяют: обнимаются и говорят друг другу «прости». Так они учатся на твоём примере.');
   });
   addAction('🚶 Пропустить — пусть сами разберутся', () => {
     k1.obedience = clamp(k1.obedience - 3, 0, 100);
@@ -14838,7 +14860,7 @@ function childTalk(k) {
   if (Math.random() < 0.15) k.misbehaving = true;
   commit(); SFX.play('talk');
   say(k.name + ' ' + q + (k.misbehaving ? ' А под конец разговора — бац! — ребёнок раскидал игрушки.' : '.'));
-  renderChildMenu(k);
+  renderChildMenu(k, true);
 }
 function childPlay(k) {
   k.mood = clamp(k.mood + 8, 0, 100);
@@ -14846,8 +14868,8 @@ function childPlay(k) {
   S.stats.energy = clamp(S.stats.energy - 6, 0, 100);
   if (Math.random() < 0.25) k.misbehaving = true;
   commit(); SFX.play('musicbox'); /* v6.4: нежная мелодия вместо уличного шума */
-  say('Ты играешь с ' + k.name + ': ' + pick(['строите башню из кубиков', 'читаете сказку перед сном', 'играете в прятки по всему дому', 'рисуете вместе большую картину', 'поёте любимую песенку', 'делаете фигурки из пластилина']) + (k.misbehaving ? '. Под конец ребёнок расшалился и всё раскидал.' : '. Вы оба смеётесь.'));
-  renderChildMenu(k);
+  say('Ты играешь с ' + kidNameCase(k.name, 'ins') + ': ' + pick(['строите башню из кубиков', 'читаете сказку перед сном', 'играете в прятки по всему дому', 'рисуете вместе большую картину', 'поёте любимую песенку', 'делаете фигурки из пластилина']) + (k.misbehaving ? '. Под конец ребёнок расшалился и всё раскидал.' : '. Вы оба смеётесь.'));
+  renderChildMenu(k, true);
 }
 /* v6.10: игра с грудничком — по возрасту, без разговоров и баловства */
 function babyPlay(k) {
@@ -14856,8 +14878,8 @@ function babyPlay(k) {
   S.stats.energy = clamp(S.stats.energy - 4, 0, 100);
   k.health = clamp((k.health == null ? 70 : k.health) + 2, 0, 100);
   commit(); SFX.play('musicbox');
-  say('Ты играешь с ' + k.name + ': ' + pick(['гремишь погремушкой, и кроха тянет к ней ручки и улыбается', 'играешь в «ку-ку» — прячешь лицо за ладонями, и малыш(ка) заливается смехом', 'водишь пальчиком по ладошке и поёшь «сорока-ворона кашку варила»', 'показываешь яркую игрушку, и малыш(ка) следит за ней глазками', 'лежишь рядом, строишь рожицы и нежно щекочешь — кроха хохочет']) + '. Кроха счастлива, и тебе тепло на душе.');
-  renderChildMenu(k);
+  say('Ты играешь с ' + kidNameCase(k.name, 'ins') + ': ' + pick(['гремишь погремушкой, и кроха тянет к ней ручки и улыбается', 'играешь в «ку-ку» — прячешь лицо за ладонями, и малыш(ка) заливается смехом', 'водишь пальчиком по ладошке и поёшь «сорока-ворона кашку варила»', 'показываешь яркую игрушку, и малыш(ка) следит за ней глазками', 'лежишь рядом, строишь рожицы и нежно щекочешь — кроха хохочет']) + '. Кроха счастлива, и тебе тепло на душе.');
+  renderChildMenu(k, true);
 }
 function breastfeedKid(k) {
   if (S.stats.energy < 10) { say('Ты совсем вымотана — сначала отдохни.'); return; }
@@ -14867,8 +14889,8 @@ function breastfeedKid(k) {
   S.stats.energy = clamp(S.stats.energy - 8, 0, 100);
   S.stats.mood = clamp(S.stats.mood + 5, 0, 100);
   commit(); SFX.play('ui');
-  say('Ты прижимаешь ' + k.name + ' к груди. Тёплый комочек сопит и успокаивается, а ты гладишь его по спинке. Минута тишины и близости — лучший подарок для вас обоих. Малыш здоровеет и становится спокойнее.');
-  renderChildMenu(k);
+  say('Ты прижимаешь ' + kidNameCase(k.name, 'acc') + ' к груди. Тёплый комочек сопит и успокаивается, а ты гладишь ' + (k.gender === 'male' ? 'его' : 'её') + ' по спинке. Минута тишины и близости — лучший подарок для вас обоих. ' + (k.gender === 'male' ? 'Малыш' : 'Малышка') + ' здоровеет и становится спокойнее.');
+  renderChildMenu(k, true);
 }
 function bottleFeedKid(k) {
   if (S.stats.energy < 10) { say('Ты совсем вымотан — сначала отдохни.'); return; }
@@ -14878,8 +14900,8 @@ function bottleFeedKid(k) {
   S.stats.energy = clamp(S.stats.energy - 8, 0, 100);
   S.stats.mood = clamp(S.stats.mood + 5, 0, 100);
   commit(); SFX.play('ui');
-  say('Ты берёшь ' + k.name + ' на руки и даёшь бутылочку со смесью. Тёплый комочек сопит и успокаивается, а ты гладишь его по спинке. Минута тишины и близости — лучший подарок для вас обоих. Малыш здоровеет и становится спокойнее.');
-  renderChildMenu(k);
+  say('Ты берёшь ' + kidNameCase(k.name, 'acc') + ' на руки и даёшь бутылочку со смесью. Тёплый комочек сопит и успокаивается, а ты гладишь ' + (k.gender === 'male' ? 'его' : 'её') + ' по спинке. Минута тишины и близости — лучший подарок для вас обоих. ' + (k.gender === 'male' ? 'Малыш' : 'Малышка') + ' здоровеет и становится спокойнее.');
+  renderChildMenu(k, true);
 }
 /* 🍲 Накормить ребёнка любого возраста (не малыша на грудном/бутылочном вскармливании) */
 function feedKid(k) {
@@ -14889,8 +14911,8 @@ function feedKid(k) {
   k.health = clamp(k.health + 4, 0, 100);
   S.stats.energy = clamp(S.stats.energy - 4, 0, 100);
   commit(); playEatSound();
-  say('Ты кормишь ' + k.name + ' ' + pick(['вкусным супом с хлебом', 'кашей с маслом и молоком', 'макаронами с сыром', 'овощным рагу с курицей', 'блинчиками с вареньем']) + '. ' + k.name + ' наедается и довольно улыбается: «Спасибо, вкусно!» Сытость снова полная.');
-  renderChildMenu(k);
+  say('Ты кормишь ' + kidNameCase(k.name, 'acc') + ' ' + pick(['вкусным супом с хлебом', 'кашей с маслом и молоком', 'макаронами с сыром', 'овощным рагу с курицей', 'блинчиками с вареньем']) + '. ' + k.name + ' наедается и довольно улыбается: «Спасибо, вкусно!» Сытость снова полная.');
+  renderChildMenu(k, true);
 }
 /* 📍 Где сейчас ребёнок — короткая строка для меню ребёнка */
 function kidLocation(k) {
@@ -14926,27 +14948,31 @@ function kidActivity(k) {
 /* Малыш на руках хочет внимания — так ли это сейчас */
 function kidWantsArms(k) { return k.age < 2 && daypart() !== 'ночь'; }
 /* 📍 Полный обзор: где ребёнок, чем занят, состояние + 10+ действий */
-function childWhereabouts(k) {
+function childWhereabouts(k, keepText) {
   clearActions();
-  divider('📍 ' + k.name + ': где и чем занят(а)');
-  const loc = kidLocation(k);
-  say('Сейчас ' + k.name + ' ' + kidActivity(k) + '.\n' +
-      'Находится: ' + loc + '.\n' +
-      'Настроение: ' + Math.round(k.mood) + '/100 · Послушание: ' + Math.round(k.obedience) + '/100 · Сытость: ' + Math.round(k.hunger) + '/100.' +
-      (k.hunger < 50 ? ' Ребёнок проголодался — стоит накормить.' : ''));
+  if (!keepText) {
+    divider('📍 ' + k.name + ': где и чем занят(а)');
+    const loc = kidLocation(k);
+    say('Сейчас ' + k.name + ' ' + kidActivity(k) + '.\n' +
+        'Находится: ' + loc + '.\n' +
+        'Настроение: ' + Math.round(k.mood) + '/100 · Послушание: ' + Math.round(k.obedience) + '/100 · Сытость: ' + Math.round(k.hunger) + '/100.' +
+        (k.hunger < 50 ? (k.gender === 'male' ? ' Ребёнок проголодался — стоит накормить.' : ' Девочка проголодалась — стоит накормить.') : ''));
+  }
   addAction('🔄 Обновить — узнать заново', () => childWhereabouts(k));
   addAction('💬 Поговорить с ' + kidNameCase(k.name, 'ins'), () => childTalk(k));
   if (kidWantsArms(k)) {
-    divider('🤱 ' + k.name + ' просится на ручки');
-    say('Маленький ' + k.name + ' тянет к тебе ручки и хнычет — ему нужно твоё тепло и внимание. Что сделаешь?');
+    if (!keepText) {
+      divider('🤱 ' + k.name + ' просится на ручки');
+      say((k.gender === 'male' ? 'Маленький ' : 'Маленькая ') + k.name + ' тянет к тебе ручки и хнычет — ' + (k.gender === 'male' ? 'ему' : 'ей') + ' нужно твоё тепло и внимание. Что сделаешь?');
+    }
     addAction('🤱 Взять на ручки и покачать', () => {
       k.mood = clamp(k.mood + 10, 0, 100);
       k.trust = clamp((k.trust || 50) + 6, 0, 100);
       S.stats.mood = clamp(S.stats.mood + 5, 0, 100);
       commit(); SFX.play('talk');
       setTimeout(() => { try { SFX.play('musicbox'); } catch (e) {} }, 400);
-      say('Ты берёшь ' + k.name + ' на руки. ' + k.name + ' утыкается носом тебе в плечо, всхлипывает и затихает. Ты тихонько покачиваешь малыша и напеваешь. На душе разливается тепло.');
-      childWhereabouts(k);
+      say('Ты берёшь ' + kidNameCase(k.name, 'acc') + ' на руки. ' + k.name + ' утыкается носом тебе в плечо, всхлипывает и затихает. Ты тихонько покачиваешь ' + (k.gender === 'male' ? 'малыша' : 'малышку') + ' и напеваешь. На душе разливается тепло.');
+      childWhereabouts(k, true);
     });
     addAction('🍼 Накормить ' + kidNameCase(k.name, 'acc'), () => feedKid(k));
     addAction('🎵 Спеть колыбельную', () => {
@@ -14955,24 +14981,24 @@ function childWhereabouts(k) {
       S.stats.mood = clamp(S.stats.mood + 4, 0, 100);
       commit(); SFX.play('musicbox');
       say('Ты сажаешь ' + k.name + ' к себе на колени и тихо поёшь колыбельную. ' + k.name + ' смотрит на тебя огромными глазами, зевает и начинает засыпать прямо у тебя на руках.');
-      childWhereabouts(k);
+      childWhereabouts(k, true);
     });
     addAction('😴 Уложить спать в кроватку', () => {
       k.mood = clamp(k.mood + 4, 0, 100);
       S.stats.energy = clamp(S.stats.energy - 3, 0, 100);
       commit(); SFX.play('sleep');
-      say('Ты нежно укладываешь ' + k.name + ' в кроватку, укрываешь одеялом и гладишь по голове. ' + k.name + ' вздыхает и засыпает. В детской становится тихо и спокойно.');
-      childWhereabouts(k);
+      say('Ты нежно укладываешь ' + kidNameCase(k.name, 'acc') + ' в кроватку, укрываешь одеялом и гладишь по голове. ' + k.name + ' вздыхает и засыпает. В детской становится тихо и спокойно.');
+      childWhereabouts(k, true);
     });
     addAction('👶 Оставить покачаться в кроватке', () => {
       k.mood = clamp(k.mood + 2, 0, 100);
       commit(); SFX.play('ui');
-      say('Ты качаешь кроватку ' + k.name + ', и ' + k.name + ' успокаивается, поигрывая погремушкой.');
-      childWhereabouts(k);
+      say('Ты качаешь кроватку, и ' + k.name + ' успокаивается, поигрывая погремушкой.');
+      childWhereabouts(k, true);
     });
   }
   if (!(k.bio && k.age < 2 && (k.breastfeeding || k.bottlefeeding))) {
-    if (k.hunger >= 90) addAction('✅ ' + k.name + ' сыт(а)', () => { say(k.name + ' недавно поел(а) и сейчас сыт(а).'); childWhereabouts(k); });
+    if (k.hunger >= 90) addAction('✅ ' + k.name + ' сыт(а)', () => { say(k.name + ' недавно поел(а) и сейчас сыт(а).'); childWhereabouts(k, true); });
     else addAction('🍲 Накормить ' + kidNameCase(k.name, 'acc'), () => feedKid(k));
   }
   addAction('🎈 Поиграть с ' + kidNameCase(k.name, 'ins'), () => childPlay(k));
@@ -14982,8 +15008,8 @@ function childWhereabouts(k) {
     k.mood = clamp(k.mood + 3, 0, 100);
     S.stats.energy = clamp(S.stats.energy - 4, 0, 100);
     commit(); SFX.play('page');
-    say('Ты садишься рядом с ' + k.name + ' и вместе разбираете домашнее задание. ' + k.name + ' старается и слушается. Уроки сделаны!');
-    childWhereabouts(k);
+    say('Ты садишься рядом с ' + kidNameCase(k.name, 'ins') + ' и вместе разбираете домашнее задание. ' + k.name + ' старается и слушается. Уроки сделаны!');
+    childWhereabouts(k, true);
   });
   addAction(k.inKindergarten ? '🚪 Забрать из детского сада' : '🏫 Отдать в детский сад', () => childKindergarden(k));
   addAction(k.inSchool ? '🚪 Забрать из школы' : '📚 Отдать в школу', () => childSchool(k));
@@ -15011,15 +15037,15 @@ function kidVisitMenu(k) {
   clearActions();
   divider('🚪 К тебе пришёл(ла) ' + k.name);
   if (k.livesElsewhere) {
-    say(k.name + ' приехал(а) в гости' + (k.spouseName ? ' — супруг(а) ' + k.spouseName + ' остался дома' : '') + '. Вы давно не виделись, и ' + k.name + ' хочет провести время с тобой. Что сделаешь?');
+    say(k.name + ' приехал(а) в гости' + (k.spouseName ? ' — а ' + k.spouseName + ' остаётся дома' : '') + '. Вы давно не виделись, и ' + k.name + ' хочет провести время с тобой. Что сделаешь?');
   } else {
-    say(k.name + ' заходит к тебе: сейчас ' + kidActivity(k) + '. Ребёнок хочет твоего внимания. Что сделаешь?');
+    say(k.name + ' заходит к тебе: сейчас ' + kidActivity(k) + '. ' + (k.gender === 'male' ? 'Ребёнок' : 'Девочка') + ' хочет твоего внимания. Что сделаешь?');
   }
   addAction('🤗 Обнять ' + k.name, () => {
     k.mood = clamp(k.mood + 6, 0, 100);
     S.stats.mood = clamp(S.stats.mood + 4, 0, 100);
     commit(); SFX.play('ui');
-    say('Ты крепко обнимаешь ' + k.name + '. ' + k.name + ' прижимается к тебе и тихо говорит: «Я так рад(а) тебя видеть». На душе тепло.');
+    say('Ты крепко обнимаешь ' + kidNameCase(k.name, 'acc') + '. ' + k.name + ' прижимается к тебе и тихо говорит: «Я так рад(а) тебя видеть». На душе тепло.');
     kidVisitMenu(k);
   });
   addAction('💬 Поговорить о делах', () => {
@@ -15042,7 +15068,7 @@ function kidVisitMenu(k) {
     k.health = clamp(k.health + 4, 0, 100);
     S.stats.energy = clamp(S.stats.energy - 4, 0, 100);
     commit(); playEatSound();
-    say('Ты кормишь ' + k.name + ' вкусным ужином — на столе любимое блюдо. ' + k.name + ' наедается и благодарит: «Спасибо, было очень вкусно!»');
+    say('Ты кормишь ' + kidNameCase(k.name, 'acc') + ' вкусным ужином — на столе любимое блюдо. ' + k.name + ' наедается и благодарит: «Спасибо, было очень вкусно!»');
     kidVisitMenu(k);
   });
   if (k.age < 14) addAction('🎈 Поиграть вместе', () => {
@@ -15074,13 +15100,13 @@ function kidVisitMenu(k) {
     S.stats.money -= 500;
     k.mood = clamp(k.mood + 8, 0, 100);
     commit(); SFX.play('cash');
-    say('Ты даёшь ' + k.name + ' 500 ₽ на карманные расходы. ' + k.name + ' радуется и обещает потратить с умом. Дети любят гостинцы!');
+    say('Ты даёшь ' + kidNameCase(k.name, 'dat') + ' 500 ₽ на карманные расходы. ' + k.name + ' радуется и обещает потратить с умом. Дети любят гостинцы!');
     kidVisitMenu(k);
   });
   addAction('🍪 Угостить сладким', () => {
     k.mood = clamp(k.mood + 4, 0, 100);
     commit(); playEatSound();
-    say('Ты угощаешь ' + k.name + ' ' + pick(['домашним печеньем', 'пирожком с яблоками', 'вкусной шоколадкой', 'чаем с вареньем']) + '. ' + k.name + ' мурлычет от удовольствия.');
+    say('Ты угощаешь ' + kidNameCase(k.name, 'acc') + ' ' + pick(['домашним печеньем', 'пирожком с яблоками', 'вкусной шоколадкой', 'чаем с вареньем']) + '. ' + k.name + ' мурлычет от удовольствия.');
     kidVisitMenu(k);
   });
   if (S.kidToys.length) addAction('🎁 Подарить игрушку', () => {
@@ -15088,14 +15114,14 @@ function kidVisitMenu(k) {
     k.toys.push(t);
     k.mood = clamp(k.mood + 12, 0, 100);
     commit(); SFX.play('cash');
-    say('Ты даришь ' + k.name + ' ' + t.toLowerCase() + '. ' + k.name + ' визжит от радости и крепко обнимает тебя.');
+    say('Ты даришь ' + kidNameCase(k.name, 'dat') + ' ' + t.toLowerCase() + '. ' + k.name + ' визжит от радости и крепко обнимает тебя.');
     kidVisitMenu(k);
   });
   addAction('👏 Похвалить ' + k.name, () => {
     k.obedience = clamp(k.obedience + 4, 0, 100);
     k.mood = clamp(k.mood + 4, 0, 100);
     commit(); SFX.play('ui');
-    say('Ты хвалишь ' + k.name + ' за ' + pick(['старание и успехи', 'то, какой(ая) он(а) молодец', 'доброе сердце', 'помощь по дому']) + '. ' + k.name + ' сияет от гордости и обещает стараться дальше.');
+    say('Ты хвалишь ' + kidNameCase(k.name, 'acc') + ' за ' + pick(['старание и успехи', 'то, какой(ая) он(а) молодец', 'доброе сердце', 'помощь по дому']) + '. ' + k.name + ' сияет от гордости и обещает стараться дальше.');
     kidVisitMenu(k);
   });
   addAction('🍵 Выпить чаю вместе', () => {
@@ -15114,7 +15140,7 @@ function kidVisitMenu(k) {
   });
   addAction('🏠 Проводить домой', () => {
     commit(); SFX.play('door');
-    say(k.livesElsewhere ? 'Ты провожаешь ' + k.name + ' до двери, обнимаешь на прощание. ' + k.name + ' обещает скоро прийти снова.' : 'Ты провожаешь ' + k.name + ' в его/её комнату. День продолжается.');
+    say(k.livesElsewhere ? 'Ты провожаешь ' + kidNameCase(k.name, 'acc') + ' до двери, обнимаешь на прощание. ' + k.name + ' обещает скоро прийти снова.' : 'Ты провожаешь ' + k.name + ' в его/её комнату. День продолжается.');
     refreshAll();
   });
   addAction('🔙 Отложить на потом', () => { refreshAll(); });
@@ -15727,8 +15753,8 @@ function childGiftToy(k) {
   k.toys.push(t);
   k.mood = clamp(k.mood + 12, 0, 100);
   commit(); SFX.play('cash');
-  say('Ты даришь ' + k.name + ' ' + t.toLowerCase() + '. Ребёнок визжит от радости и крепко обнимает тебя.');
-  renderChildMenu(k);
+  say('Ты даришь ' + kidNameCase(k.name, 'dat') + ' ' + t.toLowerCase() + '. Ребёнок визжит от радости и крепко обнимает тебя.');
+  renderChildMenu(k, true);
 }
 function childDress(k) {
   if (!S.kidClothes.length) { say('Сначала купи детскую одежду в детском магазине (он в торговом центре).'); return; }
@@ -15736,8 +15762,8 @@ function childDress(k) {
   k.clothes.push(c);
   k.mood = clamp(k.mood + 6, 0, 100);
   commit(); SFX.play('ui');
-  say('Ты наряжаешь ' + k.name + ': ' + c.toLowerCase() + '. Ребёнок крутится перед зеркалом и улыбается.');
-  renderChildMenu(k);
+  say('Ты наряжаешь ' + kidNameCase(k.name, 'acc') + ': ' + c.toLowerCase() + '. Ребёнок крутится перед зеркалом и улыбается.');
+  renderChildMenu(k, true);
 }
 const KID_HAIR_STYLES = [
   { name: 'Хвостики', need: 'Детские резинки для волос' },
@@ -15760,8 +15786,8 @@ function childHair(k) {
         k.hairAcc = s.need;
         k.mood = clamp(k.mood + 6, 0, 100);
         commit(); SFX.play('hair');
-        say('Ты аккуратно делаешь ' + k.name + ' причёску «' + s.name + '». Ребёнок доволен и крутится перед зеркалом!');
-        renderChildMenu(k);
+        say('Ты аккуратно делаешь ' + kidNameCase(k.name, 'dat') + ' причёску «' + s.name + '». Ребёнок доволен и крутится перед зеркалом!');
+        renderChildMenu(k, true);
       });
     } else {
       addAction('🔒 ' + s.name + ' — купи «' + s.need + '» в детском магазине', () => {});
@@ -15799,16 +15825,16 @@ function childPhone(k) {
   k.phone = !k.phone;
   k.mood = clamp(k.mood + (k.phone ? 6 : -6), 0, 100);
   commit();
-  say(k.phone ? 'Ты разрешаешь ' + k.name + ' пользоваться телефоном — с ограничением по времени.' : 'Ты забираешь у ' + k.name + ' телефон.');
-  renderChildMenu(k);
+  say(k.phone ? 'Ты разрешаешь ' + kidNameCase(k.name, 'dat') + ' пользоваться телефоном — с ограничением по времени.' : 'Ты забираешь у ' + kidNameCase(k.name, 'gen') + ' телефон.');
+  renderChildMenu(k, true);
 }
 function childComputer(k) {
   if (!hasTech('computer') && !hasTech('laptop')) { say('У тебя нет компьютера или ноутбука, чтобы дать ребёнку.'); return; }
   k.computer = !k.computer;
   k.mood = clamp(k.mood + (k.computer ? 5 : -5), 0, 100);
   commit();
-  say(k.computer ? 'Ты разрешаешь ' + k.name + ' пользоваться компьютером — только под присмотром.' : 'Ты запрещаешь ' + k.name + ' садиться за компьютер.');
-  renderChildMenu(k);
+  say(k.computer ? 'Ты разрешаешь ' + kidNameCase(k.name, 'dat') + ' пользоваться компьютером — только под присмотром.' : 'Ты запрещаешь ' + k.name + ' садиться за компьютер.');
+  renderChildMenu(k, true);
 }
 
 /* --- Наказания --- */
@@ -15833,9 +15859,9 @@ function punishChild(k, p) {
   k.mood = clamp(k.mood + p.mood, 0, 100);
   k.misbehaving = false;
   commit(); SFX.play('ui');
-  if (p.name === 'Пожалеть и обнять вместо наказания') say('Ты обнимаешь ' + k.name + '. Ребёнок успокаивается на руках. Любовь тоже воспитывает.');
+  if (p.name === 'Пожалеть и обнять вместо наказания') say('Ты обнимаешь ' + kidNameCase(k.name, 'acc') + '. ' + (k.gender === 'male' ? 'Ребёнок' : 'Девочка') + ' успокаивается на руках. Любовь тоже воспитывает.');
   else say('Ты выбираешь: «' + p.name + '». ' + k.name + ' надувает губы, но теперь знает границы.');
-  renderChildMenu(k);
+  renderChildMenu(k, true);
 }
 
 /* --- Детские товары: купить в ТЦ --- */
@@ -66726,6 +66752,440 @@ function v685Kind() { return window.v685Kind.apply(this, arguments); }
 function v685Parents() { return window.v685Parents.apply(this, arguments); }
 function v685NoMarryOn() { return window.v685NoMarryOn.apply(this, arguments); }
 function v685CancelMatch() { return window.v685CancelMatch.apply(this, arguments); }
+</script>
+<script>
+/* ============================================================================
+   v6.86 — 7.23: РОД ДЕТЕЙ СКВОЗЬ ВСЮ ИГРУ, БИЛЕТЫ В ГОРОДА И СТРАНЫ,
+   ЧИТ «ЗАКОНЧИТЬ УЧЁБУ».
+
+   Белла (msg 2345/2347): «в игре по-прежнему местоимения не правильные,
+   например Маленький Айша тянет к тебе ручки и хнычет — ему нужно твоё
+   тепло и внимание… Айша ведь девочка, во всей игре не правильные», плюс
+   «ничего не описывается, и эти варианты так и висят» про кнопки ребёнка.
+
+   Три вещи здесь.
+
+   1. РОД. Текст игры писался для девочки, а детские сцены — с мужскими
+      хвостами: «Маленький Айша», «ему», «малыша». В движке такие места уже
+      помечены парными хвостами: «он(а)», «пришёл(ла)», «ему-ей», «его/её».
+      Здесь один расширитель: он знает пол ребёнка из объекта k и оставляет
+      нужную половину. Обёрнутые детские функции ставят пол текущего
+      ребёнка, а say/divider/addAction применяют его к тексту. Пол ребёнка
+      берётся у k.gender (normKid: всё, что не 'male', — девочка).
+
+   2. «ВИСЯЩИЕ» КНОПКИ. Это не здесь — это правка в engine.js: сцена
+      ребёнка больше не затирает только что показанный текст своим же
+      «где и чем занят». См. childWhereabouts(k, keepText) и
+      renderChildMenu(k, keepText).
+
+   3. БИЛЕТЫ И ЧИТ. Касса на улице: поезд/самолёт → страна → город, цена
+      в кнопке; покупка — существующий travelGo (деньги, время, дети,
+      история). Чит «Закончить учёбу» — по месту учёбы персонажа.
+   ============================================================================ */
+
+(function v686Fixes() {
+
+  /* ==========================================================================
+     1. РАСШИРИТЕЛЬ РОДА
+     ========================================================================== */
+  var V686_SUF = {
+    'а': 1, 'ла': 1, 'ая': 1, 'ась': 1, 'ка': 1, 'на': 1,
+    'её': 1, 'ней': 1, 'неё': 1, 'малышка': 1, 'пришла': 1
+  };
+
+  /* Парные формы через дефис, слэш и скобки: «Ему-ей», «его/её»,
+     «его(её)». Пары [мужская, женская]. */
+  var V686_DUAL = {
+    'ему-ей': ['ему', 'ей'],
+    'него-неё': ['него', 'неё'],
+    'него-нее': ['него', 'нее'],
+    'его-неё': ['его', 'её'],
+    'его-её': ['его', 'её'],
+    'он-она': ['он', 'она'],
+    'его/её': ['его', 'её'],
+    'её/него': ['него', 'неё'],
+    'неё/него': ['него', 'неё'],
+    'него/неё': ['него', 'неё'],
+    'ей/ему': ['ему', 'ей'],
+    'её/его': ['его', 'её'],
+    'его(её)': ['его', 'её'],
+    'него(неё)': ['него', 'неё'],
+    'нём(ней)': ['нём', 'ней']
+  };
+
+  function v686Cap(s, cap) {
+    if (!cap || !s) return s;
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  }
+
+  function v686One(w, suf, female) {
+    var cap = /^[А-ЯЁA-Z]/.test(w);
+    var low = w.toLowerCase();
+    if (!female) return w; /* мужская половина — основа слова как есть */
+    var out;
+    switch (suf) {
+      case 'а':
+        out = /ён$/.test(low) ? w.slice(0, -2) + 'ена' : w + 'а';
+        break;
+      case 'ла':
+        out = /(ел|ёл)$/.test(low) ? w.slice(0, -2) + 'ла' : w + 'ла';
+        break;
+      case 'ая':
+        out = /(ый|ий|ой)$/.test(low) ? w.slice(0, -2) + 'ая' : w + 'ая';
+        break;
+      case 'ась':
+        out = /ся$/.test(low) ? w.slice(0, -2) + 'ась' : w + 'ась';
+        break;
+      case 'ка':
+        out = w + 'ка';
+        break;
+      case 'на':
+        out = /(ен|ин)$/.test(low) ? w.slice(0, -2) + 'на' : w + 'на';
+        break;
+      case 'её': out = 'её'; break;
+      case 'ней': out = 'ней'; break;
+      case 'неё': out = 'неё'; break;
+      case 'малышка': out = 'малышка'; break;
+      case 'пришла': out = 'пришла'; break;
+      default: return w + '(' + suf + ')';
+    }
+    return v686Cap(out, cap);
+  }
+
+  function v686Expand(text, female) {
+    if (typeof text !== 'string' || !text) return text;
+    if (text.indexOf('(') < 0 && text.indexOf('-') < 0 && text.indexOf('/') < 0) return text;
+    var s = text;
+    /* 1. Парные токены — до скобок, у них скобки свои. */
+    Object.keys(V686_DUAL).forEach(function (k) {
+      var pair = V686_DUAL[k];
+      var val = female ? pair[1] : pair[0];
+      var capK = k.charAt(0).toUpperCase() + k.slice(1);
+      s = s.split(k).join(val);
+      s = s.split(capK).join(v686Cap(val, true));
+    });
+    /* 2. «основа(хвост)»: занят(а), пришёл(ла), соскучился(ась)… */
+    s = s.replace(/([А-Яа-яЁё]+)\(([а-яё]+)\)/g, function (m, w, suf) {
+      if (!V686_SUF[suf]) return m;
+      return v686One(w, suf, female);
+    });
+    return s;
+  }
+
+  /* Пол ребёнка из объекта k: всё, что не 'male', — девочка (как normKid). */
+  function v686Girl(k) {
+    return !(k && k.gender === 'male');
+  }
+  function v686PlayerFem() {
+    try { return !(S && S.char && S.char.gender === 'male'); } catch (e) { return true; }
+  }
+
+  /* Текущий детский контекст: null — обычный текст, true — девочка,
+     false — мальчик. Живёт только на время вызова детской функции и её
+     кнопок (addAction запоминает его для своего обработчика). */
+  var v686Ctx = null;
+
+  /* ==========================================================================
+     2. ТЕКСТ НА ВЫХОДЕ: say / divider / addAction
+     ========================================================================== */
+  var _v686Say = (typeof say === 'function') ? say : null;
+  if (_v686Say) {
+    say = function (text, cls) {
+      try {
+        var fem = (v686Ctx === null) ? v686PlayerFem() : v686Ctx;
+        text = v686Expand(text, fem);
+      } catch (e) {}
+      return _v686Say.apply(this, arguments.length > 1 ? [text, cls] : [text]);
+    };
+  }
+
+  var _v686Div = (typeof divider === 'function') ? divider : null;
+  if (_v686Div) {
+    divider = function (label) {
+      try {
+        var fem = (v686Ctx === null) ? v686PlayerFem() : v686Ctx;
+        label = v686Expand(label, fem);
+      } catch (e) {}
+      return _v686Div.call(this, label);
+    };
+  }
+
+  var _v686Add = (typeof addAction === 'function') ? addAction : null;
+  if (_v686Add) {
+    addAction = function (label, fn, extra) {
+      var ctx = v686Ctx;
+      var fem = (ctx === null) ? v686PlayerFem() : ctx;
+      var lab = label;
+      try { lab = v686Expand(label, fem); } catch (e) {}
+      var f = fn;
+      if (typeof fn === 'function') {
+        f = function () {
+          var prev = v686Ctx;
+          v686Ctx = ctx;
+          try { return fn.apply(this, arguments); }
+          finally { v686Ctx = prev; }
+        };
+      }
+      return _v686Add.call(this, lab, f, extra);
+    };
+  }
+
+  /* Пол ребёнка уже стоит в тексте движка («Маленькая Айша… ей»), а
+     v662Pron внутри say() для игрока-мужчины переводит ВСЁ в мужской род —
+     и ребёнок снова становился «ему». В детском контексте конвертер
+     выключаем: текст там уже правильный. */
+  var _v686Pron = (typeof v662Pron === 'function') ? v662Pron : null;
+  if (_v686Pron) {
+    v662Pron = function (text) {
+      if (v686Ctx !== null) return text;
+      return _v686Pron.apply(this, arguments);
+    };
+  }
+
+  /* ==========================================================================
+     3. ДЕТСКИЕ ФУНКЦИИ — ставят контекст пола ребёнка
+     ========================================================================== */
+  function v686WrapKid(fnName) {
+    var f = null;
+    try { f = eval(fnName); } catch (e) { f = null; }
+    if (typeof f !== 'function') { try { f = window[fnName]; } catch (e2) { f = null; } }
+    if (typeof f !== 'function') return;
+    var wrapped = function (k) {
+      var prev = v686Ctx;
+      if (k && typeof k === 'object' && k.gender) v686Ctx = v686Girl(k);
+      try { return f.apply(this, arguments); }
+      finally { v686Ctx = prev; }
+    };
+    try { window[fnName] = wrapped; } catch (e3) {}
+    try { eval(fnName + ' = wrapped'); } catch (e4) {}
+  }
+
+  [
+    'renderChildMenu', 'childWhereabouts', 'childTalk', 'childPlay', 'babyPlay',
+    'breastfeedKid', 'bottleFeedKid', 'feedKid', 'kidHygieneCheck', 'batheKid',
+    'tuckKidNight', 'maybeNightKidVisit', 'dailyKidVisit', 'kidVisitMenu',
+    'childGiftToy', 'childDress', 'childHair', 'childPhone', 'childComputer',
+    'punishMenu', 'punishChild', 'childSchool', 'childKindergarden',
+    'pickupKid', 'schoolReminderMenu', 'chooseSleepRoom', 'openWeddingMenu'
+  ].forEach(v686WrapKid);
+
+  /* ==========================================================================
+     4. БИЛЕТЫ: КАССА НА УЛИЦЕ
+     ========================================================================== */
+  function v686TicketPrice(country, mode) {
+    var abroad = true;
+    try { abroad = country !== S.homeCity.country; } catch (e) {}
+    if (mode === 'flight') return abroad ? 18000 : 9000;
+    return abroad ? 5000 : 2000;
+  }
+
+  function v686TicketSum(cost) {
+    try { if (typeof money === 'function') return money(cost); } catch (e) {}
+    return cost + ' ₽';
+  }
+
+  function openTicketMenu() {
+    try {
+      if (!S) return;
+      if ((S.age || 0) < 13) {
+        say('Билеты продают с 13 лет — до этого родители не отпускают далеко. Пока можно гулять по своему городу.');
+        return;
+      }
+      clearActions();
+      divider('🎫 Касса — билеты');
+      say('Куда поедем? Поезд дешевле и едет дольше, самолёт дороже и быстрее. Цена билета указана в кнопке.');
+      if (S.homeCity && (S.city !== S.homeCity.city || S.country !== S.homeCity.country)) {
+        addAction('🏠 Домой, в ' + S.homeCity.city + ' — поездом ' + v686TicketSum(v686TicketPrice(S.homeCity.country, 'train')), function () {
+          travelGo(S.homeCity.country, S.homeCity.city, 'train');
+        });
+      }
+      addAction('🚆 Поездом', function () { v686TicketPick('train'); });
+      addAction('✈️ Самолётом', function () { v686TicketPick('flight'); });
+      addAction('🔙 Назад', function () { try { renderActions(); } catch (e) {} });
+    } catch (e) {}
+  }
+
+  function v686TicketPick(mode) {
+    try {
+      clearActions();
+      divider(mode === 'flight' ? '✈️ Самолётом — выбери страну' : '🚆 Поездом — выбери страну');
+      say('Билеты по стране и за границу. Выбери страну, потом город — цена будет в кнопке.');
+      var all = allTravelDestinations();
+      var countries = [];
+      all.forEach(function (d) { if (countries.indexOf(d.country) < 0) countries.push(d.country); });
+      countries.forEach(function (c) {
+        addAction('🌍 ' + c, function () { v686TicketCity(mode, c); });
+      });
+      addAction('🔙 Назад', openTicketMenu);
+    } catch (e) {}
+  }
+
+  function v686TicketCity(mode, country) {
+    try {
+      clearActions();
+      divider((mode === 'flight' ? '✈️ ' : '🚆 ') + country + ' — выбери город');
+      say('Билеты в ' + country + (mode === 'flight' ? ', самолётом.' : ', поездом.') + ' Цена указана в кнопке.');
+      var cost = v686TicketPrice(country, mode);
+      allTravelDestinations().filter(function (d) { return d.country === country; }).forEach(function (d) {
+        addAction((mode === 'flight' ? '✈️ ' : '🚆 ') + d.city + (d.republic ? ' (респ. ' + d.republic + ')' : '') + ' — ' + v686TicketSum(cost), function () {
+          travelGo(country, d.city, mode);
+        });
+      });
+      addAction('🔙 Назад', function () { v686TicketPick(mode); });
+    } catch (e) {}
+  }
+
+  /* ==========================================================================
+     5. ЧИТ: ЗАКОНЧИТЬ УЧЁБУ
+     ========================================================================== */
+  function v686Edu() {
+    try { return (S && S.education) ? S.education : null; } catch (e) { return null; }
+  }
+
+  /* Что именно заканчиваем прямо сейчас. */
+  function v686EduState() {
+    var e = v686Edu();
+    if (!e) return null;
+    if (e.studying && e.university) return e.masters ? 'магистратуру' : 'университет';
+    if (e.studying && e.college) return 'колледж';
+    if (e.studying) return 'школу';
+    if (!e.schoolGraduated && (S.age || 0) >= 7) return 'школу';
+    return 'none';
+  }
+
+  function v686EduLabel() {
+    var st = v686EduState();
+    if (st === 'магистратуру') return '🎓 Закончить магистратуру';
+    if (st === 'университет') return '🎓 Закончить университет';
+    if (st === 'колледж') return '🎓 Закончить колледж';
+    if (st === 'школу') return '🏫 Закончить школу';
+    return '✅ Учёба уже окончена';
+  }
+
+  function v686Out(msg) {
+    try {
+      var out = document.getElementById('cheat-out');
+      if (out) out.textContent = msg;
+    } catch (e) {}
+    try { if (typeof SFX !== 'undefined' && SFX && SFX.play) SFX.play('ui'); } catch (e) {}
+  }
+
+  function v686FinishStudy() {
+    var e = v686Edu();
+    if (!e) { v686Out('Сначала начни игру.'); return; }
+    try {
+      if (e.studying && (e.university || e.college)) {
+        var where = '«' + (e.institution || (e.college ? 'колледж' : 'университет')) + '»';
+        try { if (typeof finishUniGrad === 'function') finishUniGrad(); } catch (err) {}
+        e.studying = false;
+        try { if (S.studyingAbroad) S.studyingAbroad = null; } catch (err) {}
+        try { if (typeof commit === 'function') commit(); } catch (err) {}
+        try {
+          if (typeof addHistory === 'function') addHistory('🎓 Ты окончила ' + where + ': ' + (e.degree || 'диплом') + (e.specialty ? ' («' + e.specialty + '»)' : '') + '.');
+        } catch (err) {}
+        v686Out('🎓 Готово: учёба в ' + where + ' окончена. Диплом ' + (e.degree || '') + (e.specialty ? ', специальность «' + e.specialty + '»' : '') + ' — на руках.');
+      } else if (e.studying || !e.schoolGraduated) {
+        e.schoolGraduated = true;
+        e.studying = false;
+        e.grade = 11;
+        try { if (typeof commit === 'function') commit(); } catch (err) {}
+        try { if (typeof addHistory === 'function') addHistory('🏫 Ты окончила школу: аттестат на руках.'); } catch (err) {}
+        v686Out('🏫 Готово: школа окончена, аттестат на руках. Теперь можно поступать в колледж или университет.');
+      } else {
+        v686Out('Учёба уже окончена — заканчивать нечего.');
+      }
+    } catch (e2) {
+      v686Out('Не получилось — попробуй ещё раз.');
+    }
+    try { if (typeof refreshAll === 'function') refreshAll(); } catch (e3) {}
+    try { v686UpdateBtn(); } catch (e4) {}
+  }
+
+  /* ==========================================================================
+     6. КНОПКИ ЧИТ-ПАНЕЛИ
+     ========================================================================== */
+  function v686UpdateBtn() {
+    try {
+      var b = document.querySelector('[data-cheat="v686study"]');
+      if (b) b.textContent = v686EduLabel();
+    } catch (e) {}
+  }
+
+  function v686InjectBtn() {
+    try {
+      if (typeof document === 'undefined' || !document || !document.querySelector) return;
+      var existing = document.querySelector('[data-cheat="v686study"]');
+      if (existing) { v686UpdateBtn(); return; }
+      var ref = document.querySelector('[data-cheat="cleanall"]');
+      if (!ref || !ref.parentNode) return;
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn';
+      b.setAttribute('data-cheat', 'v686study');
+      b.textContent = v686EduLabel();
+      b.onclick = function () { try { cheat('v686study'); } catch (e) {} };
+      ref.parentNode.insertBefore(b, ref.nextSibling);
+    } catch (e) {}
+  }
+
+  var _v686Cheat = (typeof cheat === 'function') ? cheat : null;
+  cheat = function (cmd) {
+    var c = String(cmd == null ? '' : cmd).trim().toLowerCase();
+    if (c === 'v686study' || c === 'finishstudy' || c === 'eduend' || c === 'graduatenow') {
+      v686FinishStudy();
+      return;
+    }
+    if (_v686Cheat) return _v686Cheat.apply(this, arguments);
+  };
+
+  try { v686InjectBtn(); } catch (e) {}
+  try {
+    if (typeof document !== 'undefined' && document && document.addEventListener) {
+      document.addEventListener('DOMContentLoaded', function () { v686InjectBtn(); });
+    }
+  } catch (e) {}
+
+  var _v686Wire = (typeof wireUI === 'function') ? wireUI : null;
+  if (_v686Wire) {
+    wireUI = function () {
+      var r = _v686Wire.apply(this, arguments);
+      try { v686InjectBtn(); } catch (e) {}
+      return r;
+    };
+  }
+
+  var _v686Refresh = (typeof refreshAll === 'function') ? refreshAll : null;
+  if (_v686Refresh) {
+    refreshAll = function () {
+      var r = _v686Refresh.apply(this, arguments);
+      try { v686UpdateBtn(); } catch (e) {}
+      return r;
+    };
+  }
+
+  /* ==========================================================================
+     7. ЖИВЫЕ РУЧКИ (для проверки и на будущее)
+     ========================================================================== */
+  var g = (typeof window !== 'undefined') ? window : null;
+  if (g) {
+    g.v686Expand = v686Expand;
+    g.v686FinishStudy = v686FinishStudy;
+    g.v686EduLabel = v686EduLabel;
+    g.v686InjectBtn = v686InjectBtn;
+    g.openTicketMenu = openTicketMenu;
+    g.v686TicketPick = v686TicketPick;
+    g.v686TicketCity = v686TicketCity;
+  }
+})();
+
+/* мост window→global, дописан сборщиком */
+function v686Expand() { return window.v686Expand.apply(this, arguments); }
+function v686FinishStudy() { return window.v686FinishStudy.apply(this, arguments); }
+function v686EduLabel() { return window.v686EduLabel.apply(this, arguments); }
+function v686InjectBtn() { return window.v686InjectBtn.apply(this, arguments); }
+function openTicketMenu() { return window.openTicketMenu.apply(this, arguments); }
+function v686TicketPick() { return window.v686TicketPick.apply(this, arguments); }
+function v686TicketCity() { return window.v686TicketCity.apply(this, arguments); }
 </script>
 <script>
 /* PWA: регистрация service worker (работа офлайн).
